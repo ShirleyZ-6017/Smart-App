@@ -190,6 +190,37 @@
       font-weight: 700;
     }
 
+    #who-heading:focus { outline: none; }
+    .person-row { display: flex; align-items: center; gap: 0.75rem; border-bottom: 1px solid #e3e8ee; }
+    .person-row > button.small { flex: none; }
+    button.person {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: 0.85rem;
+      min-width: 0;
+      padding: 0.85rem 0.5rem;
+      border: 0;
+      background: none;
+      color: inherit;
+      font-weight: 600;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    button.person:hover { background: #f5f7fa; }
+    #person-form { margin-top: 1.25rem; }
+
+    .avatar {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 50%;
+      background: #0759a5;
+      color: #fff;
+    }
+
     .care-list { margin: 0; padding: 0; list-style: none; }
 
     .care-row {
@@ -264,16 +295,29 @@
     </p>
     <p id="error" class="error" role="alert" hidden></p>
 
+    <section id="who" class="panel" hidden aria-labelledby="who-heading">
+      <h2 id="who-heading" tabindex="-1">Who are you?</h2>
+      <p>Choose your name to see the patient. It is shown on everything you add.</p>
+      <ul id="person-list" class="care-list"></ul>
+      <form id="person-form" novalidate>
+        <label><span id="person-new-label">Enter your name</span>
+          <input type="text" id="person-new-name" autocomplete="off" maxlength="80" aria-describedby="person-help">
+        </label>
+        <p id="person-help" class="muted">This is a public demo, so use a made-up name.</p>
+        <div class="actions"><button type="submit">Continue</button></div>
+      </form>
+      <p id="person-status" role="status" aria-live="polite"></p>
+    </section>
+
     <section id="record" hidden aria-label="Patient record">
       <p class="demo-notice">
         <strong>Demo only.</strong> What you enter is saved on a public test server
         that anyone can read. Signing out deletes what you added. Do not enter real names or health details.
       </p>
 
-      <label for="caregiver-name">Your name (shown on what you add)
-        <input type="text" id="caregiver-name" autocomplete="off" maxlength="80" aria-describedby="name-help">
-      </label>
-      <p id="name-help" class="muted">You can only remove or change what you added, using the same name on the same device.</p>
+      <p>You are <strong id="person-name"></strong>.
+        <button id="switch-person" class="small" type="button">Switch person</button><br>
+        <span class="muted">You can only remove or change what you added.</span></p>
       <p><span id="sync-status" class="muted" role="status"></span>
         <button id="refresh" class="small" type="button">Refresh</button></p>
 
@@ -463,12 +507,19 @@
 
     if (cameBackFromAuth) {
       document.getElementById("signed-out").hidden = true;
-      document.getElementById("record").hidden = false;
       document.getElementById("loading").hidden = false;
     }
 
     FHIR.oauth2.ready()
-      .then(loadPatientRecord)
+      .then(function (client) {
+        // Nothing about the patient is requested until someone says who they are.
+        document.getElementById("signed-out").hidden = true;
+        document.getElementById("loading").hidden = true;
+        return CareApp.choosePerson(cameBackFromAuth).then(function () {
+          document.getElementById("loading").hidden = false;
+          return loadPatientRecord(client);
+        });
+      })
       .catch(function () {
         document.getElementById("loading").hidden = true;
         document.getElementById("record").hidden = true;
@@ -506,7 +557,7 @@
     });
 
     document.getElementById("sign-out-anyway").addEventListener("click", function () {
-      CareApp.forgetDevice(false);
+      CareApp.forgetDevice();
       leave();
     });
 
