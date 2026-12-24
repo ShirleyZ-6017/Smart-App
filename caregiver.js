@@ -1,0 +1,1162 @@
+// Caregiver features: medications with reminders, a shared schedule, and notes.
+//
+// Everything caregivers enter is saved to the signed-in FHIR server, so anyone
+// signed in to the same patient sees it. Nothing here changes the patient's
+// existing medication or condition records.
+//
+//   Shift          -> Schedule                  (who covers which hours)
+//   Dose given     -> MedicationAdministration  (what was given, when, by whom)
+//   Reminder times -> Task                      (times a caregiver chose)
+//   Note           -> Communication
+var CareApp = (function () {
+  var ID_SYSTEM = "urn:smart-caregiver-app:";
+  var DAY_CODES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+  var DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var MINUTE = 60 * 1000;
+  var HOUR = 60 * MINUTE;
+  var DUE_EARLY = 30 * MINUTE;   // "Due now" starts this long before the time
+  var OVERDUE_AFTER = HOUR;      // and turns into "Overdue" this long after it
+  var REFRESH_EVERY = MINUTE;
+  var PAGE_SIZE = 200;
+
+  var client = null;
+  var patientId = null;
+  var editingKey = null;         // medication whose times form is open
+  var notified = {};             // dose slots already announced on this page
+  var recentSaves = {};          // our own saves, until the server's search has them
+
+  var data = {
+    meds: [], doses: [], reminders: [], shifts: [], notes: [],
+    // null = not loaded yet, true = up to date, false = last load failed
+    ok: { meds: null, doses: null, reminders: null, shifts: null, notes: null }
+  };
+
+  // ---------- Small helpers ----------
+
+  function byId(id) { return document.getElementById(id); }
+
+  // Builds an element. Text always goes in as text, never as HTML, because it
+  // may have been typed by someone else.
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function button(text, id, onClick, label) {
+    var node = el("button", "small", text);
+    node.type = "button";
+    node.id = id;
+    if (label) node.setAttribute("aria-label", label);
+    node.addEventListener("click", function () { onClick(node); });
+    return node;
+  }
+
+  function pad(number) { return String(number).padStart(2, "0"); }
+
+  function dateKey(date) {
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  }
+
+  // Reads a FHIR date as local time. A bare "2026-12-24" would otherwise be
+  // read as UTC and could land on the day before.
+  function parseDate(value, endOfDay) {
+    if (!value) return null;
+    var text = String(value);
+    if (/^\d{4}(-\d{2}){0,2}$/.test(text)) {
+      var part = text.split("-").map(Number);
+      if (!endOfDay) return new Date(part[0], (part[1] || 1) - 1, part[2] || 1);
+      if (part.length === 3) return new Date(part[0], part[1] - 1, part[2], 23, 59, 59);
+      if (part.length === 2) return new Date(part[0], part[1], 0, 23, 59, 59);
+      return new Date(part[0], 11, 31, 23, 59, 59);
+    }
+    var date = new Date(text);
+    return isNaN(date.getTime()) ? null : date;
+  }
+
+  function atTime(day, time) {
+    var part = time.split(":").map(Number);
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), part[0], part[1]);
+  }
+
+  function showTime(date) {
+    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  function showDay(date) {
+    var today = new Date();
+    var tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    var text = date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+    if (dateKey(date) === dateKey(today)) return "Today, " + text;
+    if (dateKey(date) === dateKey(tomorrow)) return "Tomorrow, " + text;
+    return text;
+  }
+
+  function showDateTime(date) { return showDay(date) + " at " + showTime(date); }
+
+  function codeText(concept) {
+    if (!concept) return "";
+    if (concept.text) return concept.text;
+    var coding = (concept.coding || []).filter(function (item) { return item.display; })[0];
+    return coding ? coding.display : "";
+  }
+
+  function ourId(resource, kind) {
+    var list = Array.isArray(resource.identifier)
+      ? resource.identifier : (resource.identifier ? [resource.identifier] : []);
+    var match = list.filter(function (item) { return item.system === ID_SYSTEM + kind; })[0];
+    return match ? match.value : null;
+  }
+
+  function identifier(kind, value) {
+    return [{ system: ID_SYSTEM + kind, value: value || crypto.randomUUID() }];
+  }
+
+  function patientReference() { return { reference: "Patient/" + patientId }; }
+
+  function setStatus(id, message, isError) {
+    var node = byId(id);
+    node.textContent = message;
+    node.classList.toggle("problem", !!isError);
+  }
+
+  function errorText(error) {
+    var message = (error && error.message) || String(error);
+    if (/\b(401|403)\b|unauthorized|forbidden/i.test(message)) {
+      return "The server did not allow it. Sign out, sign in again, and retry.";
+    }
+    return "Check your connection and try again.";
+  }
+
+  // ---------- Reading and saving ----------
+
+  function search(query) {
+    return client.request({ url: query, cache: "no-store" }).then(function (bundle) {
+      var entries = ((bundle && bundle.entry) || [])
+        .map(function (entry) { return entry.resource; }).filter(Boolean);
+      entries.incomplete = ((bundle && bundle.link) || []).some(function (link) {
+        return link.relation === "next";
+      });
+      return entries;
+    });
+  }
+
+  function save(resource) {
+    var request = resource.id ? client.update(resource) : client.create(resource);
+    return request.then(function (saved) {
+      if (!saved || !saved.id) throw new Error("The server did not confirm the save.");
+      recentSaves[saved.resourceType + "/" + saved.id] = { resource: saved, at: Date.now() };
+      return saved;
+    });
+  }
+
+  function version(resource) {
+    return Number(resource.meta && resource.meta.versionId) || 0;
+  }
+
+  // A search just after a save can miss it, so our own latest saves are put
+  // back in until the server returns the same version.
+  function withRecentSaves(list, type) {
+    var merged = list.slice();
+    Object.keys(recentSaves).forEach(function (key) {
+      var item = recentSaves[key];
+      if (Date.now() - item.at > 5 * MINUTE) { delete recentSaves[key]; return; }
+      if (item.resource.resourceType !== type) return;
+      var index = merged.findIndex(function (other) { return other.id === item.resource.id; });
+      if (index < 0) merged.push(item.resource);
+      else if (version(merged[index]) < version(item.resource)) merged[index] = item.resource;
+    });
+    return merged;
+  }
+
+  function loadDoses() {
+    var since = new Date();
+    since.setDate(since.getDate() - 7);
+    return search("MedicationAdministration?patient=" + encodeURIComponent(patientId)
+      + "&effective-time=ge" + dateKey(since) + "&_sort=-effective-time&_count=" + PAGE_SIZE)
+      .then(function (list) {
+        // A cut-off list could hide a recorded dose and lead to a double dose.
+        if (list.incomplete) throw new Error("Too many dose records to check safely.");
+        return withRecentSaves(list, "MedicationAdministration").filter(function (item) {
+          return item.resourceType === "MedicationAdministration" && item.status === "completed";
+        });
+      });
+  }
+
+  function loadShifts() {
+    return search("Schedule?actor=" + encodeURIComponent("Patient/" + patientId)
+      + "&_sort=-_lastUpdated&_count=" + PAGE_SIZE).then(function (list) {
+      return withRecentSaves(list, "Schedule").filter(function (item) {
+        return item.resourceType === "Schedule" && item.active !== false &&
+          item.planningHorizon && item.planningHorizon.start && item.planningHorizon.end;
+      });
+    });
+  }
+
+  function loadReminders() {
+    return search("Task?patient=" + encodeURIComponent(patientId)
+      + "&_sort=-_lastUpdated&_count=" + PAGE_SIZE).then(function (list) {
+      return withRecentSaves(list, "Task").filter(function (item) {
+        return item.resourceType === "Task" && item.status === "requested" &&
+          ourId(item, "reminder");
+      });
+    });
+  }
+
+  function loadNotes() {
+    return search("Communication?patient=" + encodeURIComponent(patientId)
+      + "&_sort=-_lastUpdated&_count=" + PAGE_SIZE).then(function (list) {
+      return withRecentSaves(list, "Communication").filter(function (item) {
+        return item.resourceType === "Communication" && item.status === "completed" &&
+          ourId(item, "note");
+      });
+    });
+  }
+
+  // What the patient is taking (MedicationStatement). If none are current, the
+  // active prescriptions (MedicationRequest) are used instead.
+  function loadMeds() {
+    return loadMedType("MedicationStatement").then(function (statements) {
+      return statements.length ? statements : loadMedType("MedicationRequest");
+    });
+  }
+
+  function loadMedType(type) {
+    return search(type + "?patient=" + encodeURIComponent(patientId)
+      + "&status=active&_include=" + type + ":medication&_count=" + PAGE_SIZE)
+      .then(function (list) {
+        var now = new Date();
+        var meds = list.filter(function (item) {
+          return item.resourceType === type && item.status === "active";
+        }).map(function (item) { return toMed(item, list); }).filter(function (med) {
+          return !med.end || med.end >= now;
+        });
+        meds.incomplete = list.incomplete;
+        return meds;
+      });
+  }
+
+  function toMed(resource, all) {
+    var period = resource.effectivePeriod || {};
+    var dosages = resource.dosage || resource.dosageInstruction || [];
+    return {
+      key: resource.resourceType + "/" + resource.id,
+      type: resource.resourceType,
+      name: medName(resource, all),
+      concept: resource.medicationCodeableConcept,
+      reference: resource.medicationReference,
+      dosages: dosages,
+      start: parseDate(period.start),
+      end: parseDate(period.end, true)
+    };
+  }
+
+  function medName(resource, all) {
+    var direct = codeText(resource.medicationCodeableConcept);
+    if (direct) return direct;
+    var link = resource.medicationReference || {};
+    var target = String(link.reference || "");
+    var medication = target.charAt(0) === "#"
+      ? (resource.contained || []).filter(function (item) { return "#" + item.id === target; })[0]
+      : all.filter(function (item) {
+        return item.resourceType === "Medication" && target.split("/").pop() === item.id;
+      })[0];
+    return codeText(medication && medication.code) || link.display || "Unnamed medication";
+  }
+
+  // ---------- Dose text and times ----------
+
+  // Doses are shown exactly as recorded. Rounding 0.125 mg would change the dose.
+  function doseText(med) {
+    return med.dosages.map(function (dosage) {
+      var amount = (dosage.doseAndRate || []).map(function (item) {
+        var quantity = item.doseQuantity;
+        if (quantity && quantity.value != null) {
+          return quantity.value + " " + (quantity.unit || quantity.code || "dose(s)");
+        }
+        var range = item.doseRange;
+        if (range && range.low && range.high) {
+          return range.low.value + "–" + range.high.value + " " + (range.high.unit || "");
+        }
+        return "";
+      }).filter(Boolean).join(", ");
+      return [amount, dosage.text].filter(Boolean).join(" · ");
+    }).filter(Boolean).join("; ") || "Not recorded";
+  }
+
+  function frequencyText(med) {
+    var units = { h: "hour", d: "day", wk: "week", mo: "month" };
+    return med.dosages.map(function (dosage) {
+      if (dosage.asNeededBoolean || dosage.asNeededCodeableConcept) return "As needed";
+      var timing = dosage.timing || {};
+      var repeat = timing.repeat || {};
+      var unit = units[repeat.periodUnit];
+      if (repeat.frequency && repeat.period && unit) {
+        return (repeat.frequency === 1 ? "Once" : repeat.frequency + " times") + " every " +
+          (repeat.period === 1 ? unit : repeat.period + " " + unit + "s");
+      }
+      return codeText(timing.code);
+    }).filter(Boolean).join("; ");
+  }
+
+  function reminderFor(med) {
+    return data.reminders.filter(function (task) {
+      return ourId(task, "reminder") === med.key;
+    }).sort(function (a, b) {
+      return (parseDate(b.lastModified) || 0) - (parseDate(a.lastModified) || 0);
+    })[0] || null;
+  }
+
+  // Returns { rules: [{ time, days }], source, since }. Times come from the
+  // caregivers if they set any, otherwise from the record. Times are never
+  // guessed: a medication without exact times has no rules.
+  function timesFor(med) {
+    var task = reminderFor(med);
+    if (task) {
+      var input = (task.input || [])[0] || {};
+      var repeat = (input.valueTiming && input.valueTiming.repeat) || {};
+      return {
+        rules: toRules(repeat),
+        source: "caregiver",
+        since: parseDate(task.lastModified)
+      };
+    }
+
+    var rules = [];
+    med.dosages.forEach(function (dosage) {
+      if (dosage.asNeededBoolean || dosage.asNeededCodeableConcept) return;
+      var repeat = (dosage.timing && dosage.timing.repeat) || {};
+      var daily = (repeat.period == null || repeat.period === 1) &&
+        (repeat.periodUnit == null || repeat.periodUnit === "d");
+      var weekly = repeat.period === 1 && repeat.periodUnit === "wk" &&
+        (repeat.dayOfWeek || []).length > 0;
+      if (daily || weekly) rules = rules.concat(toRules(repeat));
+    });
+    return { rules: rules, source: "record", since: null };
+  }
+
+  function toRules(repeat) {
+    var days = (repeat.dayOfWeek || []).length ? repeat.dayOfWeek : DAY_CODES;
+    return (repeat.timeOfDay || []).map(function (time) {
+      return { time: String(time).slice(0, 5), days: days };
+    });
+  }
+
+  // Starting point for the "set times" form. Not used until someone saves it.
+  function suggestedTimes(med) {
+    var usual = {
+      1: ["08:00"], 2: ["08:00", "20:00"],
+      3: ["08:00", "14:00", "20:00"], 4: ["08:00", "12:00", "16:00", "20:00"]
+    };
+    var dosage = med.dosages[0] || {};
+    var repeat = (dosage.timing && dosage.timing.repeat) || {};
+    var perDay = repeat.period === 1 && repeat.periodUnit === "d" ? repeat.frequency
+      : repeat.periodUnit === "h" && repeat.period ? 24 / repeat.period : 0;
+    return usual[perDay] || [];
+  }
+
+  function timesText(rules) {
+    return rules.slice().sort(function (a, b) { return a.time < b.time ? -1 : 1; })
+      .map(function (rule) {
+        var text = showTime(atTime(new Date(), rule.time));
+        if (rule.days.length === 7) return text;
+        return text + " (" + DAY_CODES.filter(function (day) {
+          return rule.days.indexOf(day) >= 0;
+        }).map(function (day) { return DAY_NAMES[DAY_CODES.indexOf(day)]; }).join(", ") + ")";
+      }).join(", ");
+  }
+
+  // Today's doses, plus any from the last 12 hours of yesterday, so a late
+  // evening dose does not disappear at midnight.
+  function doseSlots(now) {
+    var slots = [];
+    data.meds.forEach(function (med) {
+      var times = timesFor(med);
+      [-1, 0].forEach(function (offset) {
+        var day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+        times.rules.forEach(function (rule) {
+          if (rule.days.indexOf(DAY_CODES[day.getDay()]) < 0) return;
+          var at = atTime(day, rule.time);
+          if (med.start && at < med.start) return;
+          if (med.end && at > med.end) return;
+          if (offset < 0 && (now - at > 12 * HOUR || (times.since && at < times.since))) return;
+          var id = med.key + "@" + dateKey(day) + "T" + rule.time;
+          if (slots.some(function (slot) { return slot.id === id; })) return;
+          slots.push({ id: id, med: med, at: at, dose: doseForSlot(id) });
+        });
+      });
+    });
+    return slots.sort(function (a, b) {
+      return a.at - b.at || (a.med.name < b.med.name ? -1 : 1);
+    });
+  }
+
+  function doseForSlot(slotId) {
+    return data.doses.filter(function (dose) { return ourId(dose, "dose") === slotId; })[0] || null;
+  }
+
+  function slotState(slot, now) {
+    if (slot.dose) return "given";
+    if (now - slot.at > OVERDUE_AFTER) return "overdue";
+    if (slot.at - now <= DUE_EARLY) return "due";
+    return "upcoming";
+  }
+
+  function doseTime(dose) {
+    return parseDate(dose.effectiveDateTime ||
+      (dose.effectivePeriod && dose.effectivePeriod.start));
+  }
+
+  function doseGiver(dose) {
+    var actor = ((dose.performer || [])[0] || {}).actor || {};
+    return actor.display || "name not recorded";
+  }
+
+  // ---------- Medications tab ----------
+
+  function renderMeds() {
+    keepFocus(function () {
+      renderDoseList();
+      if (!editingKey) renderMedList();
+      renderRecentDoses();
+    });
+    byId("download-calendar").disabled = !data.meds.some(function (med) {
+      return timesFor(med).rules.length;
+    });
+  }
+
+  // Redrawing replaces buttons, so focus is put back for keyboard users.
+  function keepFocus(draw) {
+    var id = document.activeElement && document.activeElement.id;
+    draw();
+    var node = id && byId(id);
+    if (node && node !== document.activeElement) node.focus();
+  }
+
+  function renderDoseList() {
+    var list = byId("dose-list");
+    var summary = byId("dose-summary");
+    list.textContent = "";
+    summary.className = "muted";
+
+    var ok = data.ok;
+    if (ok.meds === null || ok.doses === null || ok.reminders === null) {
+      summary.textContent = "Loading doses…";
+      return;
+    }
+    // Without all three, "overdue" could be wrong and lead to a double dose.
+    if (!ok.meds || !ok.doses || !ok.reminders) {
+      summary.className = "problem";
+      summary.textContent = "Today's doses could not be checked, so this list is hidden. " +
+        "Check with the other caregivers before giving a dose.";
+      return;
+    }
+
+    var now = new Date();
+    var slots = doseSlots(now);
+    var count = { given: 0, overdue: 0, due: 0, upcoming: 0 };
+    var labels = { given: "Given", overdue: "Overdue", due: "Due now", upcoming: "Upcoming" };
+
+    slots.forEach(function (slot) {
+      var state = slotState(slot, now);
+      count[state] += 1;
+
+      var row = el("li", "care-row");
+      var info = el("div");
+      info.appendChild(el("span", "badge " + state, labels[state]));
+      var yesterday = dateKey(slot.at) !== dateKey(now) ? "Yesterday " : "";
+      info.appendChild(el("strong", "", " " + yesterday + showTime(slot.at) + " · " + slot.med.name));
+      info.appendChild(el("span", "result-date", slot.dose
+        ? "Given by " + doseGiver(slot.dose) + " at " + showTime(doseTime(slot.dose))
+        : "Dose: " + doseText(slot.med)));
+      row.appendChild(info);
+      if (!slot.dose) {
+        row.appendChild(button("Mark given", "give-" + slot.id, function (node) {
+          recordDose(slot.med, slot, node);
+        }, "Mark given: " + slot.med.name + ", " + showTime(slot.at)));
+      }
+      list.appendChild(row);
+    });
+
+    if (!slots.length) {
+      summary.textContent = data.meds.length
+        ? "No doses scheduled today. Set times below to get reminders."
+        : "No current medications are recorded.";
+    } else {
+      summary.textContent = count.given + " of " + slots.length + " given"
+        + (count.overdue ? " · " + count.overdue + " overdue" : "")
+        + (count.due ? " · " + count.due + " due now" : "");
+      if (count.overdue) summary.className = "problem";
+    }
+  }
+
+  function renderMedList() {
+    var list = byId("med-list");
+    list.textContent = "";
+    if (data.ok.meds === null) return;
+    if (!data.ok.meds && !data.meds.length) {
+      list.appendChild(el("li", "problem", "Medications could not be loaded."));
+      return;
+    }
+    if (!data.meds.length) {
+      list.appendChild(el("li", "muted", "No current medications are recorded."));
+      return;
+    }
+
+    data.meds.forEach(function (med) {
+      var times = timesFor(med);
+      var card = el("li", "med-card");
+      card.appendChild(el("h3", "", med.name));
+      card.appendChild(el("p", "", "Dose: " + doseText(med)));
+
+      var frequency = frequencyText(med);
+      if (frequency) card.appendChild(el("p", "", "How often: " + frequency));
+
+      var when = times.rules.length
+        ? timesText(times.rules) + (times.source === "caregiver"
+          ? " (set by a caregiver)" : " (from the record)")
+        : times.source === "caregiver" ? "Reminders are off" : "No exact times set";
+      card.appendChild(el("p", "", "When to take: " + when));
+
+      if (med.type === "MedicationRequest") {
+        card.appendChild(el("p", "result-date", "From an active prescription"));
+      }
+
+      var actions = el("div", "actions");
+      var timesButton = button(times.rules.length ? "Change times" : "Set times",
+        "times-" + med.key, function () { openTimesForm(med, card); },
+        (times.rules.length ? "Change" : "Set") + " reminder times for " + med.name);
+      timesButton.disabled = !data.ok.reminders;
+      actions.appendChild(timesButton);
+      actions.appendChild(button("Record a dose now", "extra-" + med.key, function (node) {
+        recordDose(med, null, node);
+      }, "Record a dose of " + med.name + " given now"));
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+
+    if (data.meds.incomplete) {
+      list.appendChild(el("li", "problem", "There are more medications than this page can show."));
+    }
+  }
+
+  function renderRecentDoses() {
+    var list = byId("recent-doses");
+    list.textContent = "";
+    if (!data.ok.doses) {
+      list.appendChild(el("li", "muted", data.ok.doses === null
+        ? "Loading…" : "Recorded doses could not be loaded."));
+      return;
+    }
+    var doses = data.doses.filter(doseTime).sort(function (a, b) {
+      return doseTime(b) - doseTime(a);
+    }).slice(0, 10);
+    if (!doses.length) list.appendChild(el("li", "muted", "No doses recorded in the last 7 days."));
+
+    doses.forEach(function (dose) {
+      var row = el("li", "care-row");
+      var info = el("div");
+      var name = codeText(dose.medicationCodeableConcept) ||
+        (dose.medicationReference || {}).display || "Medication";
+      info.appendChild(el("strong", "", name));
+      info.appendChild(el("span", "result-date",
+        showDateTime(doseTime(dose)) + " · " + doseGiver(dose)));
+      row.appendChild(info);
+      if (ourId(dose, "dose")) {
+        row.appendChild(button("Undo", "undo-" + dose.id, function (node) {
+          undoDose(dose, node);
+        }, "Undo recorded dose of " + name));
+      }
+      list.appendChild(row);
+    });
+  }
+
+  // Returns the caregiver's name, or asks for it and returns "".
+  function requireName(statusId) {
+    var input = byId("caregiver-name");
+    var name = input.value.trim();
+    if (!name) {
+      setStatus(statusId, "Enter your name at the top of the page first.", true);
+      input.focus();
+    }
+    return name;
+  }
+
+  // Saves a dose as given now. For a scheduled dose it first checks whether
+  // another caregiver has already recorded it.
+  function recordDose(med, slot, node) {
+    var name = requireName("med-status");
+    if (!name) return;
+    node.disabled = true;
+    setStatus("med-status", "Saving…");
+
+    loadDoses().then(function (doses) {
+      data.doses = doses;
+      data.ok.doses = true;
+      var existing = slot && doseForSlot(slot.id);
+      if (existing) {
+        setStatus("med-status", med.name + " was already given by " + doseGiver(existing) +
+          " at " + showTime(doseTime(existing)) + ". Do not give it again.", true);
+        return;
+      }
+
+      var resource = {
+        resourceType: "MedicationAdministration",
+        identifier: identifier("dose", slot ? slot.id : null),
+        status: "completed",
+        subject: patientReference(),
+        effectiveDateTime: new Date().toISOString(),
+        performer: [{ actor: { display: name } }]
+      };
+      if (med.concept) {
+        resource.medicationCodeableConcept = med.concept;
+      } else if (med.reference && String(med.reference.reference || "").charAt(0) !== "#") {
+        resource.medicationReference = Object.assign({}, med.reference, { display: med.name });
+      } else {
+        resource.medicationCodeableConcept = { text: med.name };
+      }
+      if (med.type === "MedicationRequest") resource.request = { reference: med.key };
+      else resource.supportingInformation = [{ reference: med.key }];
+
+      return save(resource).then(function (saved) {
+        data.doses.push(saved);
+        setStatus("med-status", med.name + " recorded as given by " + name + ".");
+      });
+    }).catch(function (error) {
+      setStatus("med-status", "The dose was not saved. " + errorText(error), true);
+    }).then(function () {
+      node.disabled = false;
+      renderMeds();
+    });
+  }
+
+  function undoDose(dose, node) {
+    node.disabled = true;
+    save(Object.assign({}, dose, { status: "entered-in-error" })).then(function () {
+      data.doses = data.doses.filter(function (item) { return item.id !== dose.id; });
+      setStatus("med-status", "The recorded dose was removed.");
+    }).catch(function (error) {
+      setStatus("med-status", "The dose was not removed. " + errorText(error), true);
+    }).then(function () {
+      node.disabled = false;
+      renderMeds();
+    });
+  }
+
+  function openTimesForm(med, card) {
+    if (editingKey) closeTimesForm();
+    // closeTimesForm redraws the list, so find this card again.
+    var opener = byId("times-" + med.key);
+    card = opener ? opener.closest(".med-card") : card;
+    editingKey = med.key;
+
+    var times = timesFor(med);
+    var current = times.rules.map(function (rule) { return rule.time; });
+    if (!current.length) current = suggestedTimes(med);
+    var repeat = ((med.dosages[0] || {}).timing || {}).repeat || {};
+    // Only pre-tick every day when the record does not say otherwise.
+    var notDaily = repeat.periodUnit === "wk" || repeat.periodUnit === "mo" ||
+      (repeat.periodUnit === "d" && repeat.period > 1);
+    var days = times.rules.length ? times.rules[0].days : notDaily ? [] : DAY_CODES;
+
+    var form = el("form", "times-form");
+    form.appendChild(el("p", "muted", times.rules.length
+      ? "Everyone caring for this patient will see these times."
+      : "Check the label or ask the pharmacist. Any times filled in below are only suggestions."));
+
+    var timeBox = el("div", "field-row");
+    function addTime(value) {
+      var label = el("label", "", "Time ");
+      var input = el("input");
+      input.type = "time";
+      input.value = value || "";
+      label.appendChild(input);
+      timeBox.appendChild(label);
+      return input;
+    }
+    (current.length ? current : [""]).forEach(addTime);
+    form.appendChild(timeBox);
+    form.appendChild(button("Add another time", "add-time", function () { addTime("").focus(); }));
+
+    var dayBox = el("fieldset");
+    dayBox.appendChild(el("legend", "", "Days"));
+    DAY_CODES.forEach(function (code, index) {
+      var label = el("label", "check");
+      var input = el("input");
+      input.type = "checkbox";
+      input.value = code;
+      input.checked = days.indexOf(code) >= 0;
+      label.appendChild(input);
+      label.appendChild(document.createTextNode(" " + DAY_NAMES[index]));
+      dayBox.appendChild(label);
+    });
+    form.appendChild(dayBox);
+
+    var message = el("p", "problem");
+    message.setAttribute("role", "alert");
+    form.appendChild(message);
+
+    var actions = el("div", "actions");
+    var submit = el("button", "small", "Save times");
+    submit.type = "submit";
+    actions.appendChild(submit);
+    if (times.rules.length) {
+      actions.appendChild(button("Turn off reminders", "times-off", function () {
+        saveTimes(med, [], [], submit, message);
+      }));
+    }
+    actions.appendChild(button("Cancel", "times-cancel", closeTimesForm));
+    form.appendChild(actions);
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var chosen = Array.from(timeBox.querySelectorAll("input"))
+        .map(function (input) { return input.value; })
+        .filter(function (value, index, all) { return value && all.indexOf(value) === index; })
+        .sort();
+      var chosenDays = Array.from(dayBox.querySelectorAll("input:checked"))
+        .map(function (input) { return input.value; });
+      if (!chosen.length || !chosenDays.length) {
+        message.textContent = "Choose at least one time and one day.";
+        return;
+      }
+      saveTimes(med, chosen, chosenDays, submit, message);
+    });
+
+    card.appendChild(form);
+    timeBox.querySelector("input").focus();
+  }
+
+  function closeTimesForm() {
+    var key = editingKey;
+    editingKey = null;
+    renderMeds();
+    var opener = byId("times-" + key);
+    if (opener) opener.focus();
+  }
+
+  // Saves reminder times as a Task. An empty list turns reminders off.
+  function saveTimes(med, times, days, submit, message) {
+    submit.disabled = true;
+    message.textContent = "";
+    var existing = reminderFor(med);
+    var now = new Date().toISOString();
+    var input = { type: { text: "Reminder times" } };
+    if (times.length) {
+      input.valueTiming = { repeat: {
+        dayOfWeek: days,
+        timeOfDay: times.map(function (time) { return time + ":00"; })
+      } };
+    } else {
+      input.valueString = "off";
+    }
+
+    save(Object.assign({}, existing || {
+      resourceType: "Task",
+      identifier: identifier("reminder", med.key),
+      status: "requested",
+      intent: "plan",
+      code: { text: "Medication reminder times" },
+      focus: { reference: med.key },
+      "for": patientReference(),
+      authoredOn: now
+    }, { lastModified: now, input: [input] })).then(function (saved) {
+      data.reminders = data.reminders.filter(function (item) { return item.id !== saved.id; });
+      data.reminders.push(saved);
+      setStatus("med-status", times.length
+        ? "Reminder times saved for " + med.name + "."
+        : "Reminders turned off for " + med.name + ".");
+      closeTimesForm();
+    }).catch(function (error) {
+      submit.disabled = false;
+      message.textContent = "The times were not saved. " + errorText(error);
+    });
+  }
+
+  // ---------- Browser alerts ----------
+
+  function renderAlertButton() {
+    var node = byId("enable-alerts");
+    var supported = "Notification" in window;
+    node.hidden = !supported || Notification.permission === "granted";
+    if (!supported) {
+      setStatus("alert-status", "This browser does not support alerts. Use the calendar file instead.");
+    } else if (Notification.permission === "granted") {
+      setStatus("alert-status", "Browser alerts are on while this page is open.");
+    } else if (Notification.permission === "denied") {
+      node.disabled = true;
+      setStatus("alert-status", "Browser alerts are blocked. Allow notifications in your browser settings to use them.");
+    }
+  }
+
+  // Shows one alert per dose when it becomes due. Only works while open.
+  function sendAlerts() {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    if (!data.ok.meds || !data.ok.doses || !data.ok.reminders) return;
+    var now = new Date();
+    doseSlots(now).forEach(function (slot) {
+      if (slot.dose || notified[slot.id] || now < slot.at || now - slot.at > OVERDUE_AFTER) return;
+      notified[slot.id] = true;
+      try {
+        new Notification("Medication due", {
+          body: slot.med.name + " at " + showTime(slot.at),
+          tag: slot.id
+        });
+      } catch (error) {
+        // Chrome on Android refuses alerts from a plain page.
+        setStatus("alert-status", "This browser cannot show alerts from this page. Use the calendar file instead.", true);
+      }
+    });
+  }
+
+  // ---------- Calendar file ----------
+
+  function icsText(value) {
+    return String(value).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n")
+      .replace(/;/g, "\\;").replace(/,/g, "\\,");
+  }
+
+  // Calendar lines may not be longer than 75 bytes; longer ones are folded.
+  function icsFold(line) {
+    var out = "", bytes = 0;
+    Array.from(line).forEach(function (character) {
+      var size = new TextEncoder().encode(character).length;
+      if (bytes + size > 73) { out += "\r\n "; bytes = 1; }
+      out += character;
+      bytes += size;
+    });
+    return out;
+  }
+
+  function icsDate(date, utc) {
+    return utc
+      ? date.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z"
+      : dateKey(date).replace(/-/g, "") + "T" + pad(date.getHours()) + pad(date.getMinutes()) + "00";
+  }
+
+  // One repeating event per medication and time, in the phone's local time.
+  function buildCalendar(now) {
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SMART Caregiver App//EN", "CALSCALE:GREGORIAN"];
+    data.meds.forEach(function (med) {
+      timesFor(med).rules.forEach(function (rule) {
+        var first = null;
+        var from = med.start && med.start > now ? med.start : now;
+        for (var i = 0; i < 8 && !first; i += 1) {
+          var day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
+          var at = atTime(day, rule.time);
+          if (rule.days.indexOf(DAY_CODES[day.getDay()]) >= 0 && at >= from) first = at;
+        }
+        if (!first || (med.end && first > med.end)) return;
+
+        var repeat = rule.days.length === 7 ? "FREQ=DAILY" : "FREQ=WEEKLY;BYDAY=" +
+          rule.days.map(function (code) { return code.slice(0, 2).toUpperCase(); }).join(",");
+        if (med.end) repeat += ";UNTIL=" + icsDate(med.end);
+
+        lines.push("BEGIN:VEVENT",
+          "UID:" + med.key.replace("/", "-") + "-" + rule.time.replace(":", "") + "-" +
+            rule.days.join("") + "@smart-caregiver-app",
+          "DTSTAMP:" + icsDate(now, true),
+          "DTSTART:" + icsDate(first),
+          "DURATION:PT15M",
+          "RRULE:" + repeat,
+          "SUMMARY:" + icsText("Medication: " + med.name),
+          "DESCRIPTION:" + icsText("Dose: " + doseText(med) +
+            ". Check the app first to see if it was already given."),
+          "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M",
+          "DESCRIPTION:" + icsText("Medication due: " + med.name),
+          "END:VALARM", "END:VEVENT");
+      });
+    });
+    lines.push("END:VCALENDAR");
+    return lines.map(icsFold).join("\r\n") + "\r\n";
+  }
+
+  function downloadCalendar() {
+    var url = URL.createObjectURL(new Blob([buildCalendar(new Date())], { type: "text/calendar" }));
+    var link = el("a");
+    link.href = url;
+    link.download = "medication-reminders.ics";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setStatus("alert-status", "Calendar file downloaded. Open it to add the reminders. Download it again if the times change.");
+  }
+
+  // ---------- Schedule tab ----------
+
+  function shiftName(shift) {
+    return (shift.actor || []).filter(function (actor) {
+      return String(actor.reference || "").indexOf("Patient/") < 0;
+    }).map(function (actor) { return actor.display; }).filter(Boolean).join(", ") ||
+      "Name not recorded";
+  }
+
+  function renderShifts() {
+    var list = byId("shift-list");
+    var onNow = byId("on-now");
+    if (data.ok.shifts === null) { onNow.textContent = "Loading schedule…"; return; }
+    if (!data.ok.shifts && !data.shifts.length) {
+      onNow.textContent = "The schedule could not be loaded.";
+      return;
+    }
+
+    var now = new Date();
+    var shifts = data.shifts.map(function (item) {
+      return {
+        item: item,
+        start: parseDate(item.planningHorizon.start),
+        end: parseDate(item.planningHorizon.end, true)
+      };
+    }).filter(function (shift) {
+      return shift.start && shift.end && shift.end > now;
+    }).sort(function (a, b) { return a.start - b.start; });
+
+    var current = shifts.filter(function (shift) { return shift.start <= now; });
+    onNow.textContent = current.length
+      ? "On now: " + current.map(function (shift) {
+        return shiftName(shift.item) + " (until " + (dateKey(shift.end) === dateKey(now)
+          ? showTime(shift.end) : showDateTime(shift.end)) + ")";
+      }).join(", ")
+      : "No one is signed up right now.";
+
+    keepFocus(function () {
+      list.textContent = "";
+      if (!shifts.length) list.appendChild(el("li", "muted", "No upcoming shifts yet."));
+      var lastDay = "";
+      shifts.forEach(function (shift) {
+        if (dateKey(shift.start) !== lastDay) {
+          lastDay = dateKey(shift.start);
+          list.appendChild(el("li", "day-heading", showDay(shift.start)));
+        }
+        var name = shiftName(shift.item);
+        var row = el("li", "care-row");
+        var info = el("div");
+        info.appendChild(el("strong", "", name));
+        info.appendChild(el("span", "result-date", showTime(shift.start) + " to " +
+          (dateKey(shift.start) === dateKey(shift.end)
+            ? showTime(shift.end) : showDateTime(shift.end))));
+        if (shift.item.comment) info.appendChild(el("span", "note-text", shift.item.comment));
+        row.appendChild(info);
+        if (ourId(shift.item, "shift")) {
+          row.appendChild(button("Remove", "shift-" + shift.item.id, function (node) {
+            removeShift(shift.item, node);
+          }, "Remove shift for " + name + ", " + showDateTime(shift.start)));
+        }
+        list.appendChild(row);
+      });
+    });
+  }
+
+  function addShift(event) {
+    event.preventDefault();
+    var form = byId("shift-form");
+    var name = byId("shift-name").value.trim();
+    var day = parseDate(byId("shift-date").value);
+    var from = byId("shift-start").value;
+    var to = byId("shift-end").value;
+    if (!name || !day || !from || !to) {
+      setStatus("shift-status", "Fill in the name, date, start and end.", true);
+      return;
+    }
+    if (from === to) {
+      setStatus("shift-status", "The start and end times must be different.", true);
+      return;
+    }
+    var start = atTime(day, from);
+    // An end time earlier than the start means the shift runs past midnight.
+    if (to < from) day.setDate(day.getDate() + 1);
+    var end = atTime(day, to);
+    if (end <= new Date()) {
+      setStatus("shift-status", "That shift has already ended. Choose a later date or time.", true);
+      return;
+    }
+
+    var submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+    setStatus("shift-status", "Saving…");
+    var resource = {
+      resourceType: "Schedule",
+      identifier: identifier("shift"),
+      active: true,
+      serviceType: [{ text: "Caregiver shift" }],
+      actor: [patientReference(), { display: name }],
+      planningHorizon: { start: start.toISOString(), end: end.toISOString() }
+    };
+    var comment = byId("shift-note").value.trim();
+    if (comment) resource.comment = comment;
+
+    save(resource).then(function (saved) {
+      data.shifts = data.shifts.concat(saved);
+      data.ok.shifts = true;
+      byId("shift-note").value = "";
+      setStatus("shift-status", name + " is signed up for " + showDateTime(start) + ".");
+      renderShifts();
+    }).catch(function (error) {
+      setStatus("shift-status", "The shift was not saved. " + errorText(error), true);
+    }).then(function () { submit.disabled = false; });
+  }
+
+  function removeShift(shift, node) {
+    if (!confirm("Remove this shift for " + shiftName(shift) + "?")) return;
+    node.disabled = true;
+    save(Object.assign({}, shift, { active: false })).then(function () {
+      data.shifts = data.shifts.filter(function (item) { return item.id !== shift.id; });
+      setStatus("shift-status", "Shift removed.");
+      renderShifts();
+    }).catch(function (error) {
+      node.disabled = false;
+      setStatus("shift-status", "The shift was not removed. " + errorText(error), true);
+    });
+  }
+
+  // ---------- Notes tab ----------
+
+  function renderNotes() {
+    keepFocus(function () {
+      var list = byId("note-list");
+      list.textContent = "";
+      if (data.ok.notes === null) {
+        list.appendChild(el("li", "muted", "Loading notes…"));
+        return;
+      }
+      if (!data.ok.notes && !data.notes.length) {
+        list.appendChild(el("li", "problem", "Notes could not be loaded."));
+        return;
+      }
+      if (!data.notes.length) list.appendChild(el("li", "muted", "No notes yet."));
+
+      data.notes.slice().sort(function (a, b) {
+        return (parseDate(b.sent) || 0) - (parseDate(a.sent) || 0);
+      }).forEach(function (note) {
+        var author = (note.sender && note.sender.display) || "Name not recorded";
+        var sent = parseDate(note.sent);
+        var row = el("li", "care-row");
+        var info = el("div");
+        info.appendChild(el("span", "note-text", ((note.payload || [])[0] || {}).contentString || ""));
+        info.appendChild(el("span", "result-date", author + (sent ? " · " + showDateTime(sent) : "")));
+        row.appendChild(info);
+        row.appendChild(button("Remove", "note-" + note.id, function (node) {
+          removeNote(note, node);
+        }, "Remove note from " + author));
+        list.appendChild(row);
+      });
+    });
+  }
+
+  function addNote(event) {
+    event.preventDefault();
+    var input = byId("note-text");
+    var text = input.value.trim();
+    if (!text) { setStatus("note-status", "Write a note first.", true); return; }
+    var name = requireName("note-status");
+    if (!name) return;
+
+    var submit = byId("note-form").querySelector("button[type=submit]");
+    submit.disabled = true;
+    setStatus("note-status", "Saving…");
+    save({
+      resourceType: "Communication",
+      identifier: identifier("note"),
+      status: "completed",
+      subject: patientReference(),
+      sent: new Date().toISOString(),
+      sender: { display: name },
+      payload: [{ contentString: text }]
+    }).then(function (saved) {
+      data.notes = data.notes.concat(saved);
+      data.ok.notes = true;
+      input.value = "";
+      setStatus("note-status", "Note saved.");
+      renderNotes();
+    }).catch(function (error) {
+      setStatus("note-status", "The note was not saved. " + errorText(error), true);
+    }).then(function () { submit.disabled = false; });
+  }
+
+  function removeNote(note, node) {
+    if (!confirm("Remove this note?")) return;
+    node.disabled = true;
+    save(Object.assign({}, note, { status: "entered-in-error" })).then(function () {
+      data.notes = data.notes.filter(function (item) { return item.id !== note.id; });
+      setStatus("note-status", "Note removed.");
+      renderNotes();
+    }).catch(function (error) {
+      node.disabled = false;
+      setStatus("note-status", "The note was not removed. " + errorText(error), true);
+    });
+  }
+
+  // ---------- Loading and refreshing ----------
+
+  function renderAll() {
+    renderMeds();
+    renderShifts();
+    renderNotes();
+    sendAlerts();
+  }
+
+  var refreshing = false;
+
+  // Reloads everything so changes from other caregivers appear.
+  function refresh() {
+    if (refreshing) return Promise.resolve();
+    refreshing = true;
+    var loaders = {
+      meds: loadMeds, doses: loadDoses, reminders: loadReminders,
+      shifts: loadShifts, notes: loadNotes
+    };
+    var names = Object.keys(loaders);
+    return Promise.all(names.map(function (name) {
+      return loaders[name]().then(function (list) {
+        data[name] = list;
+        data.ok[name] = true;
+      }).catch(function () { data.ok[name] = false; });
+    })).then(function () {
+      refreshing = false;
+      var failed = names.some(function (name) { return !data.ok[name]; });
+      setStatus("sync-status", failed
+        ? "Some information could not be updated. It may be out of date."
+        : "Updated at " + showTime(new Date()) + ".", failed);
+      renderAll();
+    });
+  }
+
+  function start(signedInClient) {
+    client = signedInClient;
+    patientId = client.patient.id;
+
+    var nameInput = byId("caregiver-name");
+    try { nameInput.value = localStorage.getItem("caregiver-name") || ""; } catch (error) {}
+    byId("shift-name").value = nameInput.value;
+    nameInput.addEventListener("change", function () {
+      var name = nameInput.value.trim();
+      try { localStorage.setItem("caregiver-name", name); } catch (error) {}
+      if (!byId("shift-name").value) byId("shift-name").value = name;
+    });
+
+    byId("shift-date").value = dateKey(new Date());
+    byId("shift-date").min = dateKey(new Date());
+    byId("shift-form").addEventListener("submit", addShift);
+    byId("note-form").addEventListener("submit", addNote);
+    byId("refresh").addEventListener("click", refresh);
+    byId("download-calendar").addEventListener("click", downloadCalendar);
+    byId("enable-alerts").addEventListener("click", function () {
+      Notification.requestPermission().then(function () {
+        renderAlertButton();
+        sendAlerts();
+      });
+    });
+
+    renderAlertButton();
+    renderAll();
+    setInterval(refresh, REFRESH_EVERY);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) refresh();
+    });
+    return refresh();
+  }
+
+  return { start: start };
+})();

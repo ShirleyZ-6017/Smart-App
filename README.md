@@ -1,13 +1,54 @@
 # SMART Patient App
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in against the SMART Health IT R4 sandbox. The app builds an International Patient Summary from that record and can create a SMART Health Link for it.
+A SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were given. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
+
+> **Demo only.** Caregiver entries are saved on a public test server that anyone can read and that may be cleared. Do not enter real names or health information, and do not rely on this app for real care.
+
+## What it does
+
+| Tab | What caregivers see and do |
+| --- | --- |
+| Patient | Name, gender, birth date, age, health conditions with clinical status, and recent results. Results show at most 2 decimal places. A health summary can be shared by QR code. |
+| Medications | Current medications, dose, and when to take them. Today's doses are marked Upcoming, Due now, Overdue, or Given. Caregivers can mark a dose given, undo it, and set reminder times. |
+| Schedule | Who is on duty now and next. Caregivers sign up for a date and hours, including overnight. |
+| Notes | Short notes shared between caregivers. |
+
+Caregivers see each other's entries when they sign in to **the same patient**. The page refreshes every minute, or when **Refresh** is pressed.
+
+### Medications and reminders
+
+- The list uses `MedicationStatement`. If the patient has no active ones, it uses active `MedicationRequest` prescriptions and labels them.
+- Doses are shown exactly as recorded and are never rounded.
+- If the record has no exact times, the app says so and does not remind anyone until a caregiver sets times.
+- A dose is Due now from 30 minutes before its time and Overdue 1 hour after it.
+- Before saving a scheduled dose, the app checks whether another caregiver already recorded it. Two people pressing the button at the same moment could still both save.
+- Dose times follow each device's own time zone, so caregivers should be in the same time zone.
+- **Browser alerts** only work while the page is open. Chrome on Android does not allow them from this kind of page.
+- **Download calendar file** gives an `.ics` file with repeating reminders for a phone or computer calendar. These work when the app is closed. Download it again if the times change. Some calendars use their own alert settings for imported events.
+
+## FHIR data
+
+| Information | Resource | Access |
+| --- | --- | --- |
+| Patient details | `Patient` | Read |
+| Health conditions | `Condition` | Read |
+| Results | `Observation` | Read |
+| Medications | `MedicationStatement`, `MedicationRequest`, `Medication` | Read |
+| Caregiver shifts | `Schedule` (one per shift) | Read and write |
+| Doses given | `MedicationAdministration` | Read and write |
+| Reminder times | `Task` | Read and write |
+| Notes | `Communication` | Read and write |
+
+Removing an entry marks it inactive or entered in error; it is not deleted from the server.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows an International Patient Summary and can create a SMART Health Link. |
+| `index.html` | App home and OAuth redirect target. Shows the Patient, Medications, Schedule, and Notes tabs. |
+| `caregiver.js` | Medications, reminders, schedule, and notes. |
 | `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
+| `launch/launch.html` | Optional sign-in that lets you pick any sandbox patient. |
 | `health.html` | Static hosting smoke check. |
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
 | `README.md` | Publishing instructions and how to sign in. |
@@ -16,16 +57,19 @@ A patient-facing SMART on FHIR app for GitHub Pages. The patient signs in agains
 
 1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. The app opens `index.html` and shows the summary sections. **Create health link** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+3. After deployment, open `launch.html` and sign in as a patient. Approve the access request. The app opens `index.html` and shows the patient. **Create QR code** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
 
 | Page | Default GitHub Pages URL |
 | --- | --- |
 | App, after sign-in | `https://<owner>.github.io/<repo>/` |
 | Health check | `https://<owner>.github.io/<repo>/health.html` |
 | Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
+| Pick any patient | `https://<owner>.github.io/<repo>/launch/launch.html` |
 
 These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 ## Patient sign-in
 
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope includes `patient/Patient.read` plus the summary resources (AllergyIntolerance, Condition, MedicationRequest, Immunization, Observation). The sandbox does not implement `Patient/$summary`, so `index.html` assembles the [International Patient Summary](https://hl7.org/fhir/uv/ips/) in the browser. **Create health link** encrypts that document and hosts it on the public [SHL demo API](https://api.vaxx.link), then builds a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, sign out and sign in again, or the new requests may be rejected.
+
+**Create QR code** builds a document from the patient's details and recent results, encrypts it in the browser, and hosts it on the public [SHL demo API](https://api.vaxx.link). The result is a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). It does not include medications, conditions, shifts, or notes. [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
