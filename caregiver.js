@@ -10,6 +10,8 @@
 //   Note           -> Communication
 //   Signed in      -> Task                      (one per open sign-in, for the reset)
 var CareApp = (function () {
+  // Marks records as ours. Keep it as it is, even if the app is renamed:
+  // changing it would hide everything already saved.
   var ID_SYSTEM = "urn:smart-caregiver-app:";
   var DAY_CODES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
   var DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -123,43 +125,110 @@ var CareApp = (function () {
   // ---------- Who added what ----------
   //
   // Everyone signs in as the same patient, so the server cannot tell caregivers
-  // apart. Each entry carries a random tag for the name and device that added
-  // it, and only a matching name on the same device can change or remove it.
-  // This is a check in the app, not security: the test server accepts any edit.
+  // apart. Each person picks who they are before seeing the patient. Names are
+  // kept on this device with a random tag, and every entry carries the tag of
+  // the person who added it, so only they can change or remove it.
+  // This is a check in the app, not security: there is no password, and the
+  // test server accepts any edit.
 
-  // Makes a new tag only when "create" is set, so half-typed names get none.
-  function ownerTag(create) {
-    var name = byId("caregiver-name").value.trim().toLowerCase();
-    if (!name) return null;
-    var tags = {};
-    try { tags = JSON.parse(localStorage.getItem("caregiver-tags")) || {}; } catch (error) {}
-    var key = "name:" + name;
-    if (!tags[key] && !create) return memoryTags[key] || null;
-    if (!tags[key]) {
-      tags[key] = memoryTags[key] || crypto.randomUUID();
-      memoryTags[key] = tags[key];
-      try { localStorage.setItem("caregiver-tags", JSON.stringify(tags)); } catch (error) {}
-    }
-    return tags[key];
+  var person = null;       // { name, tag } of the person using this tab
+  var peopleInMemory = []; // used if the browser does not allow storage
+
+  function loadPeople() {
+    try {
+      var saved = JSON.parse(localStorage.getItem("caregiver-people"));
+      if (Array.isArray(saved)) return saved;
+    } catch (error) {}
+    return peopleInMemory;
   }
 
-  var memoryTags = {};   // keeps tags for this visit if storage is unavailable
+  function savePeople(people) {
+    peopleInMemory = people;
+    try { localStorage.setItem("caregiver-people", JSON.stringify(people)); } catch (error) {}
+  }
 
-  var memorySessionTags = [];
-
-  // Tags used since this tab signed in, so signing out removes only this
-  // person's entries even if someone else uses another tab on the device.
-  function sessionTags() {
+  // Shows the "Who are you?" page and resolves once someone is chosen. After a
+  // reload the choice is kept, but every new sign-in asks again.
+  function choosePerson(askAgain) {
+    var current = null;
     try {
-      return JSON.parse(sessionStorage.getItem("caregiver-session-tags")) || memorySessionTags;
-    } catch (error) {
-      return memorySessionTags;
-    }
+      if (askAgain) sessionStorage.removeItem("caregiver-person");
+      current = sessionStorage.getItem("caregiver-person");
+    } catch (error) {}
+    person = loadPeople().filter(function (item) { return item.tag === current; })[0] || null;
+    if (person) return Promise.resolve();
+
+    return new Promise(function (resolve) {
+      var form = byId("person-form");
+      var input = byId("person-new-name");
+
+      function pick(chosen) {
+        person = chosen;
+        try { sessionStorage.setItem("caregiver-person", chosen.tag); } catch (error) {}
+        byId("who").hidden = true;
+        resolve();
+      }
+
+      function draw() {
+        var people = loadPeople();
+        var list = byId("person-list");
+        list.textContent = "";
+        people.forEach(function (item) {
+          var row = el("li", "person-row");
+          var choice = el("button", "person");
+          choice.type = "button";
+          var initial = el("span", "avatar", Array.from(item.name)[0].toUpperCase());
+          initial.setAttribute("aria-hidden", "true");
+          choice.appendChild(initial);
+          choice.appendChild(el("span", "", item.name));
+          choice.addEventListener("click", function () { pick(item); });
+          row.appendChild(choice);
+          row.appendChild(button("Remove", "forget-" + item.tag, function () {
+            if (!confirm("Remove " + item.name + " from this device? Anything they added " +
+              "stays, but they will no longer be able to remove it.")) return;
+            savePeople(loadPeople().filter(function (other) { return other.tag !== item.tag; }));
+            draw();
+            byId("who-heading").focus();
+          }, "Remove " + item.name + " from this device"));
+          list.appendChild(row);
+        });
+        byId("person-new-label").textContent = people.length ? "Someone else? Enter your name" : "Enter your name";
+      }
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var name = input.value.trim();
+        if (!name) {
+          setStatus("person-status", "Enter your name to continue.", true);
+          input.focus();
+          return;
+        }
+        var people = loadPeople();
+        var match = people.filter(function (item) {
+          return item.name.toLowerCase() === name.toLowerCase();
+        })[0];
+        if (!match) {
+          match = { name: name, tag: crypto.randomUUID() };
+          savePeople(people.concat(match));
+        }
+        pick(match);
+      });
+
+      draw();
+      byId("who").hidden = false;
+      byId("who-heading").focus();
+    });
+  }
+
+  // Back to "Who are you?" without deleting anything.
+  function switchPerson() {
+    try { sessionStorage.removeItem("caregiver-person"); } catch (error) {}
+    location.reload();
   }
 
   function isMine(resource) {
     var owner = ourId(resource, "owner");
-    return !!owner && owner === ownerTag();
+    return !!owner && !!person && owner === person.tag;
   }
 
   // Times saved before entries had owners can be taken over by anyone.
@@ -169,13 +238,7 @@ var CareApp = (function () {
   }
 
   function owned(kind, value) {
-    var tag = ownerTag(true);
-    var used = sessionTags();
-    if (used.indexOf(tag) < 0) {
-      memorySessionTags = used.concat(tag);
-      try { sessionStorage.setItem("caregiver-session-tags", JSON.stringify(memorySessionTags)); } catch (error) {}
-    }
-    return identifier(kind, value).concat({ system: ID_SYSTEM + "owner", value: tag });
+    return identifier(kind, value).concat({ system: ID_SYSTEM + "owner", value: person.tag });
   }
 
   function patientReference() { return { reference: "Patient/" + patientId }; }
@@ -686,22 +749,9 @@ var CareApp = (function () {
     });
   }
 
-  // Returns the caregiver's name, or asks for it and returns "".
-  function requireName(statusId) {
-    var input = byId("caregiver-name");
-    var name = input.value.trim();
-    if (!name) {
-      setStatus(statusId, "Enter your name at the top of the page first.", true);
-      input.focus();
-    }
-    return name;
-  }
-
   // Saves a dose as taken now. For a scheduled dose it first checks whether
   // another caregiver has already recorded it.
   function recordDose(med, slot, node) {
-    var name = requireName("med-status");
-    if (!name) return;
     node.disabled = true;
     setStatus("med-status", "Saving…");
 
@@ -721,7 +771,7 @@ var CareApp = (function () {
         status: "completed",
         subject: patientReference(),
         effectiveDateTime: new Date().toISOString(),
-        performer: [{ actor: { display: name } }]
+        performer: [{ actor: { display: person.name } }]
       };
       if (med.concept) {
         resource.medicationCodeableConcept = med.concept;
@@ -850,12 +900,6 @@ var CareApp = (function () {
 
   // Saves reminder times as a Task. An empty list turns reminders off.
   function saveTimes(med, times, days, submit, message) {
-    var name = byId("caregiver-name").value.trim();
-    if (!name) {
-      message.textContent = "Enter your name at the top of the page first.";
-      byId("caregiver-name").focus();
-      return;
-    }
     submit.disabled = true;
     message.textContent = "";
 
@@ -891,7 +935,7 @@ var CareApp = (function () {
         authoredOn: now
       }, {
         identifier: owned("reminder", med.key),
-        requester: { display: name },
+        requester: { display: person.name },
         lastModified: now,
         input: [input]
       })).then(function (saved) {
@@ -1055,7 +1099,7 @@ var CareApp = (function () {
   }
 
   function buildCalendar(now) {
-    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SMART Caregiver App//EN", "CALSCALE:GREGORIAN"];
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GivenAt//EN", "CALSCALE:GREGORIAN"];
     calendarEvents(now).forEach(function (event) {
       var end = event.med.end;
       lines.push("BEGIN:VEVENT",
@@ -1230,12 +1274,6 @@ var CareApp = (function () {
       return;
     }
 
-    // The name at the top records who added the shift, so it is needed too.
-    if (!byId("caregiver-name").value.trim()) {
-      byId("caregiver-name").value = name;
-      saveName();
-    }
-
     var submit = form.querySelector("button[type=submit]");
     submit.disabled = true;
     setStatus("shift-status", "Saving…");
@@ -1316,8 +1354,6 @@ var CareApp = (function () {
     var input = byId("note-text");
     var text = input.value.trim();
     if (!text) { setStatus("note-status", "Write a note first.", true); return; }
-    var name = requireName("note-status");
-    if (!name) return;
 
     var submit = byId("note-form").querySelector("button[type=submit]");
     submit.disabled = true;
@@ -1328,7 +1364,7 @@ var CareApp = (function () {
       status: "completed",
       subject: patientReference(),
       sent: new Date().toISOString(),
-      sender: { display: name },
+      sender: { display: person.name },
       payload: [{ contentString: text }]
     }).then(function (saved) {
       data.notes = data.notes.concat(saved);
@@ -1392,13 +1428,6 @@ var CareApp = (function () {
     });
   }
 
-  // Remembers the name on this device and shows which entries belong to it.
-  function saveName() {
-    var name = byId("caregiver-name").value.trim();
-    try { localStorage.setItem("caregiver-name", name); } catch (error) {}
-    renderAll();
-  }
-
   // ---------- Who is signed in ----------
 
   var session = null;          // this sign-in's Task on the server
@@ -1420,7 +1449,7 @@ var CareApp = (function () {
       identifier: identifier("session"),
       status: "in-progress",
       intent: "plan",
-      code: { text: "Caregiver app sign-in" },
+      code: { text: "GivenAt sign-in" },
       "for": patientReference()
     }, known, { lastModified: new Date().toISOString() });
 
@@ -1461,10 +1490,10 @@ var CareApp = (function () {
   // blank. Only records with this app's own identifiers are ever deleted; the
   // patient's original records are left alone.
   function signOut() {
-    if (!client) return Promise.resolve(forgetDevice(false));
+    if (!client) return Promise.resolve(forgetDevice());
     clearing = true;
     var alone = false;
-    var mine = sessionTags().concat(ownerTag() || []);
+    var mine = [person.tag];
 
     return (sessionRequest || Promise.resolve()).catch(function () {}).then(function () {
       // Leave first, then look: if two people sign out together, neither can
@@ -1479,7 +1508,7 @@ var CareApp = (function () {
         clearType("Schedule", "actor=" + encodeURIComponent("Patient/" + patientId), "shift"),
         alone ? clearType("Task", "patient=" + encodeURIComponent(patientId), "session") : null
       ].filter(Boolean));
-    }).then(function () { forgetDevice(alone); }, function (error) {
+    }).then(forgetDevice, function (error) {
       // Still signed in, so say so again to protect these entries.
       clearing = false;
       touchSession().catch(function () {});
@@ -1488,24 +1517,14 @@ var CareApp = (function () {
 
     function clearType(type, patientFilter, kind) {
       return alone ? clearMatching(type, patientFilter, kind, null)
-        : mine.length ? clearMatching(type, patientFilter, kind, mine) : Promise.resolve();
+        : clearMatching(type, patientFilter, kind, mine);
     }
   }
 
-  // Clears this person's name and settings from the browser. Tags of other
-  // people using this device are kept unless everyone has signed out.
-  function forgetDevice(everyone) {
-    try {
-      var mine = sessionTags().concat(ownerTag() || []);
-      var tags = everyone ? {} : JSON.parse(localStorage.getItem("caregiver-tags")) || {};
-      Object.keys(tags).forEach(function (key) {
-        if (mine.indexOf(tags[key]) >= 0) delete tags[key];
-      });
-      if (Object.keys(tags).length) localStorage.setItem("caregiver-tags", JSON.stringify(tags));
-      else localStorage.removeItem("caregiver-tags");
-      localStorage.removeItem("caregiver-name");
-      localStorage.removeItem("caregiver-reminders");
-    } catch (error) {}
+  // Clears this device's settings. Names stay in the "Who are you?" list,
+  // which is only on this device, until someone removes them there.
+  function forgetDevice() {
+    try { localStorage.removeItem("caregiver-reminders"); } catch (error) {}
   }
 
   function removeRecord(type, id) {
@@ -1555,15 +1574,9 @@ var CareApp = (function () {
     client = signedInClient;
     patientId = client.patient.id;
 
-    var nameInput = byId("caregiver-name");
-    try { nameInput.value = localStorage.getItem("caregiver-name") || ""; } catch (error) {}
-    byId("shift-name").value = nameInput.value;
-    // Redraw while typing, not on leaving the box: a redraw at that moment
-    // would replace the button being pressed and the press would be lost.
-    nameInput.addEventListener("input", saveName);
-    nameInput.addEventListener("change", function () {
-      if (!byId("shift-name").value) byId("shift-name").value = nameInput.value.trim();
-    });
+    byId("person-name").textContent = person.name;
+    byId("shift-name").value = person.name;
+    byId("switch-person").addEventListener("click", switchPerson);
     shiftStart = timePicker("Start");
     shiftEnd = timePicker("End");
     byId("shift-times").appendChild(shiftStart.node);
@@ -1588,5 +1601,5 @@ var CareApp = (function () {
     return refresh();
   }
 
-  return { start: start, signOut: signOut, forgetDevice: forgetDevice };
+  return { choosePerson: choosePerson, start: start, signOut: signOut, forgetDevice: forgetDevice };
 })();

@@ -1,6 +1,6 @@
-# SMART Patient App
+# GivenAt
 
-A SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were taken. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
+GivenAt is a SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were taken. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
 
 > **Demo only.** Caregiver entries are saved on a public test server that anyone can read and that may be cleared. Do not enter real names or health information, and do not rely on this app for real care.
 
@@ -15,9 +15,15 @@ A SMART on FHIR app that helps caregivers look after an elderly patient. Medicat
 
 Caregivers see each other's entries when they sign in to **the same patient**. The page refreshes every minute, or when **Refresh** is pressed.
 
+### Who are you?
+
+After sign-in, everyone must choose who they are before the patient's page opens. Names used before on that device are listed, like an account chooser, and new people can enter theirs. The list is stored only in that browser. **Switch person** goes back to this page without deleting anything, and **Remove** takes a name off the list.
+
+There is no password: anyone using the device can pick any name on it.
+
 ### Removing entries
 
-Caregivers can only undo, remove, or change what they added themselves: doses, reminder times, shifts, and notes. Everyone signs in as the same patient, so the app recognizes a caregiver by the name entered at the top **and** the device. After switching devices or clearing browser data, earlier entries can no longer be removed. Entries made before this rule was added cannot be removed in the app, but older reminder times can still be changed.
+Caregivers can only undo, remove, or change what they added themselves: doses, reminder times, shifts, and notes. Everyone signs in as the same patient, so the app recognizes a caregiver by the name they chose **and** the device. The same name on another device counts as a different person. After removing a name, switching devices, or clearing browser data, earlier entries can no longer be removed. Entries made before this rule was added cannot be removed in the app, but older reminder times can still be changed.
 
 This is a rule in the app, not security. The public test server itself lets anyone edit its data.
 
@@ -28,7 +34,7 @@ This is a demo on a public server, so entries are deleted when people sign out:
 - **Others are still signed in to the same patient:** only the entries of the person signing out are deleted.
 - **No one else is signed in:** everything added in this app for that patient is deleted, so the next person starts blank.
 
-The patient's original records are never touched. Signing out also clears that person's name and settings from the device.
+The patient's original records are never touched. Names stay in the "Who are you?" list on the device until someone removes them.
 
 Closing the tab is not signing out. The app cannot see that the person left, so it counts them as signed in until it has not heard from them for 1 hour. Their entries stay until the next time the last person signs out. A phone that is locked or in another app for over an hour also counts as signed out. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
 
@@ -76,7 +82,7 @@ Removing a single entry marks it inactive or entered in error. Signing out delet
 
 1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. Approve the access request. The app opens `index.html` and shows the patient. **Create QR code** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
+3. After deployment, open `launch.html` and sign in as a patient. Approve the access request, then choose who you are. The app opens `index.html` and shows the patient. **Create QR code** encrypts the summary, hosts it on the public [SHL demo API](https://api.vaxx.link), and shows a QR code you can scan right away.
 
 | Page | Default GitHub Pages URL |
 | --- | --- |
