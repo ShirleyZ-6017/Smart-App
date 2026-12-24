@@ -141,6 +141,24 @@
       background: #fff6e0;
     }
 
+    .due-reminder {
+      position: sticky;
+      top: 0.5rem;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      border: 2px solid #a12b2b;
+      border-radius: 0.5rem;
+      background: #fff;
+      color: #7d2020;
+    }
+
+    #google-links li { margin: 0.4rem 0; }
+
     label { display: block; font-weight: 600; }
     input, textarea { font: inherit; padding: 0.5rem; border: 1px solid #6b7a8a; border-radius: 0.4rem; }
     input[type="text"], textarea { display: block; width: 100%; margin-top: 0.2rem; }
@@ -255,6 +273,11 @@
       <p><span id="sync-status" class="muted" role="status"></span>
         <button id="refresh" class="small" type="button">Refresh</button></p>
 
+      <div id="due-reminder" class="due-reminder" hidden>
+        <strong id="due-text" role="alert"></strong>
+        <button id="dismiss-reminder" class="small" type="button">Dismiss</button>
+      </div>
+
       <div role="tablist" aria-label="Sections">
         <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="true">Patient</button>
         <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="false" tabindex="-1">Medications</button>
@@ -350,13 +373,25 @@
 
         <section class="panel" aria-labelledby="reminders-heading">
           <h2 id="reminders-heading">Reminders</h2>
-          <p>Browser alerts only work while this page is open. For reminders when it is closed,
-            add the calendar file to your phone.</p>
+          <p>While this page is open, due doses can appear at the top of the page.</p>
           <div class="actions">
-            <button id="enable-alerts" class="small" type="button">Turn on browser alerts</button>
-            <button id="download-calendar" class="small" type="button" disabled>Download calendar file</button>
+            <button id="toggle-reminders" class="small" type="button">Turn on reminders</button>
           </div>
-          <p id="alert-status" class="muted" role="status" aria-live="polite"></p>
+          <p id="reminder-status" class="muted" role="status" aria-live="polite"></p>
+
+          <h3>Add to your calendar</h3>
+          <p>Calendar reminders also work when this page is closed.</p>
+          <div class="actions">
+            <button id="google-calendar" class="small" type="button" aria-expanded="false" aria-controls="google-panel">Google Calendar</button>
+            <button id="download-calendar" class="small" type="button">Download calendar file</button>
+          </div>
+          <div id="google-panel" hidden>
+            <p>Choose each one, then press <strong>Save</strong> in Google Calendar.
+              Google uses your usual notification time, which may be before the dose is due.</p>
+            <ul id="google-links"></ul>
+            <p class="muted">Adding one twice creates a duplicate. To stop or change a reminder, edit it in Google Calendar.</p>
+          </div>
+          <p id="calendar-status" class="muted" role="status" aria-live="polite"></p>
         </section>
 
         <section class="panel" aria-labelledby="meds-heading">

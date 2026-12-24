@@ -22,7 +22,11 @@ var CareApp = (function () {
   var client = null;
   var patientId = null;
   var editingKey = null;         // medication whose times form is open
-  var notified = {};             // dose slots already announced on this page
+  var notified = {};             // dose slots already shown as a browser pop-up
+  var dismissed = {};            // dose slots whose on-page reminder was closed
+  var remindersOn = false;       // the app's own on/off switch
+  var popupsFailed = false;      // the browser refused to show a pop-up
+  var googleOpen = false;        // the Google Calendar list is showing
   var recentSaves = {};          // our own saves, until the server's search has them
 
   var data = {
@@ -420,9 +424,8 @@ var CareApp = (function () {
       renderDoseList();
       if (!editingKey) renderMedList();
       renderRecentDoses();
-    });
-    byId("download-calendar").disabled = !data.meds.some(function (med) {
-      return timesFor(med).rules.length;
+      renderGoogleLinks();
+      renderDueReminder();
     });
   }
 
@@ -774,29 +777,85 @@ var CareApp = (function () {
     });
   }
 
-  // ---------- Browser alerts ----------
+  // ---------- Reminders while the page is open ----------
+  //
+  // The switch belongs to the app, so it always works. When on, due doses show
+  // at the top of the page. Browser pop-ups are an extra, if they are allowed.
 
-  function renderAlertButton() {
-    var node = byId("enable-alerts");
-    var supported = "Notification" in window;
-    node.hidden = !supported || Notification.permission === "granted";
-    if (!supported) {
-      setStatus("alert-status", "This browser does not support alerts. Use the calendar file instead.");
-    } else if (Notification.permission === "granted") {
-      setStatus("alert-status", "Browser alerts are on while this page is open.");
-    } else if (Notification.permission === "denied") {
-      node.disabled = true;
-      setStatus("alert-status", "Browser alerts are blocked. Allow notifications in your browser settings to use them.");
-    }
+  function popupPermission() {
+    if (!("Notification" in window) || popupsFailed) return "unavailable";
+    return Notification.permission;
   }
 
-  // Shows one alert per dose when it becomes due. Only works while open.
-  function sendAlerts() {
-    if (!("Notification" in window) || Notification.permission !== "granted") return;
-    if (!data.ok.meds || !data.ok.doses || !data.ok.reminders) return;
+  function loadReminderChoice() {
+    var saved = null;
+    try { saved = localStorage.getItem("caregiver-reminders"); } catch (error) {}
+    // People who allowed alerts before this switch existed keep them on.
+    remindersOn = saved ? saved === "on" : popupPermission() === "granted";
+  }
+
+  function toggleReminders() {
+    remindersOn = !remindersOn;
+    try { localStorage.setItem("caregiver-reminders", remindersOn ? "on" : "off"); } catch (error) {}
+    if (remindersOn) {
+      // Turning reminders back on shows anything that is due right now.
+      notified = {};
+      dismissed = {};
+      if (popupPermission() === "default") {
+        Notification.requestPermission().then(showReminders, showReminders);
+      }
+    }
+    showReminders();
+  }
+
+  function showReminders() {
+    renderReminderSwitch();
+    renderDueReminder();
+    sendPopups();
+  }
+
+  function renderReminderSwitch() {
+    byId("toggle-reminders").textContent = remindersOn ? "Turn off reminders" : "Turn on reminders";
+    var extra = {
+      granted: " Browser pop-ups are on too.",
+      denied: " Browser pop-ups are blocked. To get them as well, allow notifications for this site in your browser settings.",
+      "default": " Allow notifications if your browser asks, to get pop-ups as well.",
+      unavailable: " This browser cannot show pop-ups from this page."
+    };
+    var message = remindersOn
+      ? "Reminders are on. Due doses appear at the top of this page." + extra[popupPermission()]
+      : "Reminders are off on this device.";
+    // Only write changes, so screen readers do not repeat it every minute.
+    if (byId("reminder-status").textContent !== message) setStatus("reminder-status", message);
+  }
+
+  // Doses to remind about now. Empty if we cannot tell what was already given.
+  function dueSlots() {
+    if (!remindersOn || !data.ok.meds || !data.ok.doses || !data.ok.reminders) return [];
     var now = new Date();
-    doseSlots(now).forEach(function (slot) {
-      if (slot.dose || notified[slot.id] || now < slot.at || now - slot.at > OVERDUE_AFTER) return;
+    return doseSlots(now).filter(function (slot) {
+      return !slot.dose && now >= slot.at && now - slot.at <= OVERDUE_AFTER;
+    });
+  }
+
+  function renderDueReminder() {
+    var slots = dueSlots().filter(function (slot) { return !dismissed[slot.id]; });
+    var text = slots.length ? "Medication due: " + slots.map(function (slot) {
+      return slot.med.name + " at " + showTime(slot.at);
+    }).join(", ") : "";
+    if (byId("due-text").textContent !== text) byId("due-text").textContent = text;
+    byId("due-reminder").hidden = !slots.length;
+  }
+
+  function dismissReminder() {
+    dueSlots().forEach(function (slot) { dismissed[slot.id] = true; });
+    renderDueReminder();
+  }
+
+  function sendPopups() {
+    if (popupPermission() !== "granted") return;
+    dueSlots().forEach(function (slot) {
+      if (notified[slot.id] || popupsFailed) return;
       notified[slot.id] = true;
       try {
         new Notification("Medication due", {
@@ -804,13 +863,14 @@ var CareApp = (function () {
           tag: slot.id
         });
       } catch (error) {
-        // Chrome on Android refuses alerts from a plain page.
-        setStatus("alert-status", "This browser cannot show alerts from this page. Use the calendar file instead.", true);
+        // Chrome on Android refuses pop-ups from a plain page.
+        popupsFailed = true;
+        renderReminderSwitch();
       }
     });
   }
 
-  // ---------- Calendar file ----------
+  // ---------- Calendar ----------
 
   function icsText(value) {
     return String(value).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n")
@@ -835,9 +895,10 @@ var CareApp = (function () {
       : dateKey(date).replace(/-/g, "") + "T" + pad(date.getHours()) + pad(date.getMinutes()) + "00";
   }
 
-  // One repeating event per medication and time, in the phone's local time.
-  function buildCalendar(now) {
-    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SMART Caregiver App//EN", "CALSCALE:GREGORIAN"];
+  // One repeating event per medication and time, in the device's local time.
+  // Used by both the calendar file and the Google Calendar links.
+  function calendarEvents(now) {
+    var events = [];
     data.meds.forEach(function (med) {
       timesFor(med).rules.forEach(function (rule) {
         var first = null;
@@ -848,31 +909,93 @@ var CareApp = (function () {
           if (rule.days.indexOf(DAY_CODES[day.getDay()]) >= 0 && at >= from) first = at;
         }
         if (!first || (med.end && first > med.end)) return;
-
-        var repeat = rule.days.length === 7 ? "FREQ=DAILY" : "FREQ=WEEKLY;BYDAY=" +
-          rule.days.map(function (code) { return code.slice(0, 2).toUpperCase(); }).join(",");
-        if (med.end) repeat += ";UNTIL=" + icsDate(med.end);
-
-        lines.push("BEGIN:VEVENT",
-          "UID:" + med.key.replace("/", "-") + "-" + rule.time.replace(":", "") + "-" +
-            rule.days.join("") + "@smart-caregiver-app",
-          "DTSTAMP:" + icsDate(now, true),
-          "DTSTART:" + icsDate(first),
-          "DURATION:PT15M",
-          "RRULE:" + repeat,
-          "SUMMARY:" + icsText("Medication: " + med.name),
-          "DESCRIPTION:" + icsText("Dose: " + doseText(med) +
-            ". Check the app first to see if it was already given."),
-          "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M",
-          "DESCRIPTION:" + icsText("Medication due: " + med.name),
-          "END:VALARM", "END:VEVENT");
+        events.push({
+          med: med,
+          rule: rule,
+          start: first,
+          repeat: rule.days.length === 7 ? "FREQ=DAILY" : "FREQ=WEEKLY;BYDAY=" +
+            rule.days.map(function (code) { return code.slice(0, 2).toUpperCase(); }).join(","),
+          title: "Medication: " + med.name,
+          details: "Dose: " + doseText(med) + ". Check the app first to see if it was already given."
+        });
       });
+    });
+    return events;
+  }
+
+  function buildCalendar(now) {
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SMART Caregiver App//EN", "CALSCALE:GREGORIAN"];
+    calendarEvents(now).forEach(function (event) {
+      var end = event.med.end;
+      lines.push("BEGIN:VEVENT",
+        "UID:" + event.med.key.replace("/", "-") + "-" + event.rule.time.replace(":", "") + "-" +
+          event.rule.days.join("") + "@smart-caregiver-app",
+        "DTSTAMP:" + icsDate(now, true),
+        "DTSTART:" + icsDate(event.start),
+        "DURATION:PT15M",
+        "RRULE:" + event.repeat + (end ? ";UNTIL=" + icsDate(end) : ""),
+        "SUMMARY:" + icsText(event.title),
+        "DESCRIPTION:" + icsText(event.details),
+        "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M",
+        "DESCRIPTION:" + icsText("Medication due: " + event.med.name),
+        "END:VALARM", "END:VEVENT");
     });
     lines.push("END:VCALENDAR");
     return lines.map(icsFold).join("\r\n") + "\r\n";
   }
 
+  // Opens Google Calendar with the event filled in. The person checks it and
+  // presses Save there, so this app never needs access to their calendar.
+  function googleLink(event) {
+    var end = event.med.end;
+    var params = new URLSearchParams({
+      action: "TEMPLATE",
+      text: event.title,
+      details: event.details,
+      dates: icsDate(event.start) + "/" + icsDate(new Date(event.start.getTime() + 15 * MINUTE)),
+      ctz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      recur: "RRULE:" + event.repeat + (end ? ";UNTIL=" + icsDate(end, true) : "")
+    });
+    return "https://calendar.google.com/calendar/render?" + params.toString();
+  }
+
+  function noEventsText() {
+    if (data.ok.meds === null || data.ok.reminders === null) return "Medications are still loading. Try again in a moment.";
+    if (!data.ok.meds || !data.ok.reminders) return "Medication times could not be loaded. Press Refresh and try again.";
+    return "There are no medication times to add yet. Use Set times on a medication below first.";
+  }
+
+  function calendarReady() {
+    return !!data.ok.meds && !!data.ok.reminders && calendarEvents(new Date()).length > 0;
+  }
+
+  function toggleGoogle() {
+    googleOpen = !googleOpen;
+    renderGoogleLinks();
+    setStatus("calendar-status", googleOpen && !calendarReady() ? noEventsText() : "");
+  }
+
+  function renderGoogleLinks() {
+    byId("google-calendar").setAttribute("aria-expanded", String(googleOpen));
+    var ready = googleOpen && calendarReady();
+    byId("google-panel").hidden = !ready;
+    var list = byId("google-links");
+    list.textContent = "";
+    if (!ready) return;
+    calendarEvents(new Date()).forEach(function (event) {
+      var row = el("li");
+      var link = el("a", "", "Add " + event.med.name + ", " + timesText([event.rule]));
+      link.id = "google-" + event.med.key + event.rule.time + event.rule.days.join("");
+      link.href = googleLink(event);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      row.appendChild(link);
+      list.appendChild(row);
+    });
+  }
+
   function downloadCalendar() {
+    if (!calendarReady()) { setStatus("calendar-status", noEventsText(), true); return; }
     var url = URL.createObjectURL(new Blob([buildCalendar(new Date())], { type: "text/calendar" }));
     var link = el("a");
     link.href = url;
@@ -881,7 +1004,7 @@ var CareApp = (function () {
     link.click();
     link.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    setStatus("alert-status", "Calendar file downloaded. Open it to add the reminders. Download it again if the times change.");
+    setStatus("calendar-status", "Calendar file downloaded. Open it to add the reminders. Download it again if the times change.");
   }
 
   // ---------- Schedule tab ----------
@@ -1094,7 +1217,7 @@ var CareApp = (function () {
     renderMeds();
     renderShifts();
     renderNotes();
-    sendAlerts();
+    showReminders();
   }
 
   var refreshing = false;
@@ -1142,14 +1265,11 @@ var CareApp = (function () {
     byId("note-form").addEventListener("submit", addNote);
     byId("refresh").addEventListener("click", refresh);
     byId("download-calendar").addEventListener("click", downloadCalendar);
-    byId("enable-alerts").addEventListener("click", function () {
-      Notification.requestPermission().then(function () {
-        renderAlertButton();
-        sendAlerts();
-      });
-    });
+    byId("google-calendar").addEventListener("click", toggleGoogle);
+    byId("toggle-reminders").addEventListener("click", toggleReminders);
+    byId("dismiss-reminder").addEventListener("click", dismissReminder);
 
-    renderAlertButton();
+    loadReminderChoice();
     renderAll();
     setInterval(refresh, REFRESH_EVERY);
     document.addEventListener("visibilitychange", function () {

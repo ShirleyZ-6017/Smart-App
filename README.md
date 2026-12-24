@@ -23,8 +23,9 @@ Caregivers see each other's entries when they sign in to **the same patient**. T
 - A dose is Due now from 30 minutes before its time and Overdue 1 hour after it.
 - Before saving a scheduled dose, the app checks whether another caregiver already recorded it. Two people pressing the button at the same moment could still both save.
 - Dose times follow each device's own time zone, so caregivers should be in the same time zone.
-- **Browser alerts** only work while the page is open. Chrome on Android does not allow them from this kind of page.
-- **Download calendar file** gives an `.ics` file with repeating reminders for a phone or computer calendar. These work when the app is closed. Download it again if the times change. Some calendars use their own alert settings for imported events.
+- **Turn on reminders** and **Turn off reminders** can be used at any time, and the choice is remembered on that device. Due doses appear at the top of the page while it is open, even if browser notifications are denied. Browser pop-ups are added when they are allowed. A website cannot ask again after notifications are denied, so that has to be changed in the browser settings. Chrome on Android does not allow pop-ups from this kind of page.
+- **Google Calendar** lists a link for each medication time. Each link opens Google Calendar with a repeating event filled in, and the person presses **Save** there. The app has no access to anyone's Google account, so it cannot update or remove events later.
+- **Download calendar file** gives an `.ics` file for other calendars. Calendar reminders work when the app is closed. Download it again if the times change. Some calendars use their own alert settings.
 
 ## FHIR data
 
