@@ -10,6 +10,8 @@
 //   Note           -> Communication
 //   Signed in      -> Task                      (one per open sign-in, for the reset)
 var CareApp = (function () {
+  // Marks records as ours. Keep it as it is, even if the app is renamed:
+  // changing it would hide everything already saved.
   var ID_SYSTEM = "urn:smart-caregiver-app:";
   var DAY_CODES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
   var DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -1097,7 +1099,7 @@ var CareApp = (function () {
   }
 
   function buildCalendar(now) {
-    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SMART Caregiver App//EN", "CALSCALE:GREGORIAN"];
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GivenAt//EN", "CALSCALE:GREGORIAN"];
     calendarEvents(now).forEach(function (event) {
       var end = event.med.end;
       lines.push("BEGIN:VEVENT",
@@ -1447,7 +1449,7 @@ var CareApp = (function () {
       identifier: identifier("session"),
       status: "in-progress",
       intent: "plan",
-      code: { text: "Caregiver app sign-in" },
+      code: { text: "GivenAt sign-in" },
       "for": patientReference()
     }, known, { lastModified: new Date().toISOString() });
 

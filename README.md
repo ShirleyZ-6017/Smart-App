@@ -1,6 +1,6 @@
-# SMART Patient App
+# GivenAt
 
-A SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were taken. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
+GivenAt is a SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were taken. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
 
 > **Demo only.** Caregiver entries are saved on a public test server that anyone can read and that may be cleared. Do not enter real names or health information, and do not rely on this app for real care.
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Medications, notes, and a shared schedule for caregivers, using the SMART sandbox.">
-  <title>Caregiver app | SMART Patient App</title>
+  <title>GivenAt</title>
 
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -27,6 +27,9 @@
       font-size: clamp(1.7rem, 5vw, 2.2rem);
       line-height: 1.2;
     }
+
+    h1:has(+ .tagline) { margin-bottom: 0; }
+    .tagline { margin: 0 0 1.25rem; color: #455465; }
 
     h2 { margin: 0 0 1rem; font-size: 1.2rem; }
     section { margin-top: 1.5rem; }
@@ -279,7 +282,8 @@
 
 <body>
   <main>
-    <h1>Caregiver app</h1>
+    <h1>GivenAt</h1>
+    <p class="tagline">Medications, notes, and schedules, shared.</p>
 
     <section id="signed-out" aria-labelledby="welcome-heading">
       <h2 id="welcome-heading">Welcome</h2>
@@ -1082,7 +1086,7 @@
         date: new Date().toISOString(),
         title: "Patient Health Summary",
         author: [{
-          display: "SMART Patient App"
+          display: "GivenAt"
         }],
         section: [{
           title: "Recent results",
