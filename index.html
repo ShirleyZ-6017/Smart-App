@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A read-only view of your patient record in the SMART sandbox.">
-  <title>My patient record | SMART Patient App</title>
+  <meta name="description" content="Medications, notes, and a shared schedule for caregivers, using the SMART sandbox.">
+  <title>Caregiver app | SMART Patient App</title>
 
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -131,6 +131,89 @@
       font: inherit;
     }
 
+    h3 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+    .problem { color: #7d2020; font-weight: 600; }
+
+    .demo-notice {
+      margin: 0 0 1rem;
+      padding: 0.75rem 1rem;
+      border-left: 4px solid #8a5a00;
+      background: #fff6e0;
+    }
+
+    label { display: block; font-weight: 600; }
+    input, textarea { font: inherit; padding: 0.5rem; border: 1px solid #6b7a8a; border-radius: 0.4rem; }
+    input[type="text"], textarea { display: block; width: 100%; margin-top: 0.2rem; }
+    input:focus-visible, textarea:focus-visible, button:focus-visible {
+      outline: 3px solid #1769aa;
+      outline-offset: 2px;
+    }
+
+    [role="tablist"] {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+      margin-top: 1.5rem;
+      border-bottom: 2px solid #d8e0e8;
+    }
+
+    [role="tab"] {
+      border: 0;
+      border-bottom: 4px solid transparent;
+      border-radius: 0.4rem 0.4rem 0 0;
+      background: none;
+      color: #0759a5;
+      padding: 0.6rem 0.7rem;
+    }
+
+    [role="tab"][aria-selected="true"] {
+      border-bottom-color: #0759a5;
+      color: #17212b;
+      font-weight: 700;
+    }
+
+    .care-list { margin: 0; padding: 0; list-style: none; }
+
+    .care-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.85rem 0;
+      border-top: 1px solid #e3e8ee;
+    }
+
+    .care-row > div { min-width: 0; overflow-wrap: anywhere; }
+    .care-row > button { flex: none; }
+    .day-heading { margin-top: 1rem; font-weight: 700; }
+    .note-text { display: block; white-space: pre-wrap; }
+    .med-card { padding: 1rem 0; border-top: 1px solid #e3e8ee; overflow-wrap: anywhere; }
+    .med-card p { margin: 0.15rem 0; }
+    .actions, .field-row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; }
+    .times-form { margin-top: 1rem; padding: 1rem; background: #f5f7fa; border-radius: 0.5rem; }
+    .times-form fieldset { margin: 1rem 0 0; border: 1px solid #d8e0e8; border-radius: 0.4rem; }
+    .times-form > button { margin-top: 0.6rem; }
+    .check { display: inline-block; margin-right: 0.8rem; font-weight: 400; }
+
+    button.small { padding: 0.45rem 0.75rem; background: #fff; color: #0759a5; }
+    button.small[type="submit"] { background: #0759a5; color: #fff; }
+
+    .badge {
+      display: inline-block;
+      padding: 0.05rem 0.5rem;
+      border: 1px solid currentColor;
+      border-radius: 1rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .badge.given { color: #1d6137; }
+    .badge.due { color: #7a4d00; }
+    .badge.overdue { color: #fff; background: #a12b2b; }
+    .badge.upcoming { color: #455465; }
+
+    form .stack { display: grid; gap: 0.85rem; }
+
     [hidden] { display: none !important; }
 
     @media (max-width: 420px) {
@@ -144,11 +227,11 @@
 
 <body>
   <main>
-    <h1>My patient record</h1>
+    <h1>Caregiver app</h1>
 
     <section id="signed-out" aria-labelledby="welcome-heading">
       <h2 id="welcome-heading">Welcome</h2>
-      <p>Sign in to view the patient information available in your SMART sandbox record.</p>
+      <p>Track medications, notes, and who is on duty in one place. Every caregiver should sign in to the same patient.</p>
       <ul>
         <li><a href="./launch.html">Sign in</a></li>
         <li><a href="./health.html">Health check</a></li>
@@ -156,12 +239,30 @@
     </section>
 
     <p id="loading" role="status" aria-live="polite" hidden>
-      Loading your patient record…
+      Loading the patient record…
     </p>
     <p id="error" class="error" role="alert" hidden></p>
 
-    <section id="record" hidden aria-labelledby="patient-heading">
+    <section id="record" hidden aria-label="Patient record">
+      <p class="demo-notice">
+        <strong>Demo only.</strong> What you enter is saved on a public test server
+        that anyone can read and that may be cleared. Do not enter real names or health details.
+      </p>
 
+      <label for="caregiver-name">Your name (shown on doses and notes you record)
+        <input type="text" id="caregiver-name" autocomplete="off" maxlength="80">
+      </label>
+      <p><span id="sync-status" class="muted" role="status"></span>
+        <button id="refresh" class="small" type="button">Refresh</button></p>
+
+      <div role="tablist" aria-label="Sections">
+        <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="true">Patient</button>
+        <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="false" tabindex="-1">Medications</button>
+        <button type="button" role="tab" id="tab-schedule" aria-controls="panel-schedule" aria-selected="false" tabindex="-1">Schedule</button>
+        <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="false" tabindex="-1">Notes</button>
+      </div>
+
+      <div id="panel-patient" role="tabpanel" aria-labelledby="tab-patient">
       <section class="panel" aria-labelledby="patient-heading">
         <h2 id="patient-heading">Patient information</h2>
         <dl class="identity-grid">
@@ -182,6 +283,16 @@
             <dd id="patient-age">Not recorded</dd>
           </div>
         </dl>
+      </section>
+
+      <section class="panel" aria-labelledby="conditions-heading">
+        <h2 id="conditions-heading">Health conditions</h2>
+        <p id="conditions-status" class="muted">Loading conditions…</p>
+        <ul id="conditions" class="result-list"></ul>
+        <details id="past-conditions" hidden>
+          <summary>Past conditions</summary>
+          <ul id="past-conditions-list" class="result-list"></ul>
+        </details>
       </section>
 
       <section class="panel" aria-labelledby="results-heading">
@@ -226,10 +337,82 @@
         <div id="qr" aria-label="QR code for the health summary"></div>
       </section>
 
+      </div>
+
+      <div id="panel-meds" role="tabpanel" aria-labelledby="tab-meds" hidden>
+        <p id="med-status" role="status" aria-live="polite"></p>
+
+        <section class="panel" aria-labelledby="doses-heading">
+          <h2 id="doses-heading">Today's doses</h2>
+          <p id="dose-summary" class="muted"></p>
+          <ul id="dose-list" class="care-list"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="reminders-heading">
+          <h2 id="reminders-heading">Reminders</h2>
+          <p>Browser alerts only work while this page is open. For reminders when it is closed,
+            add the calendar file to your phone.</p>
+          <div class="actions">
+            <button id="enable-alerts" class="small" type="button">Turn on browser alerts</button>
+            <button id="download-calendar" class="small" type="button" disabled>Download calendar file</button>
+          </div>
+          <p id="alert-status" class="muted" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="panel" aria-labelledby="meds-heading">
+          <h2 id="meds-heading">Current medications</h2>
+          <ul id="med-list" class="care-list"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="recent-heading">
+          <h2 id="recent-heading">Recently recorded doses</h2>
+          <ul id="recent-doses" class="care-list"></ul>
+        </section>
+      </div>
+
+      <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden>
+        <section class="panel" aria-labelledby="shifts-heading">
+          <h2 id="shifts-heading">Who is caring for the patient</h2>
+          <p id="on-now"></p>
+          <ul id="shift-list" class="care-list"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="add-shift-heading">
+          <h2 id="add-shift-heading">Sign up for a shift</h2>
+          <form id="shift-form" novalidate>
+            <div class="stack">
+              <label>Caregiver name <input type="text" id="shift-name" autocomplete="off" maxlength="80"></label>
+              <div class="field-row">
+                <label>Date<br><input type="date" id="shift-date"></label>
+                <label>Start<br><input type="time" id="shift-start"></label>
+                <label>End<br><input type="time" id="shift-end"></label>
+              </div>
+              <p class="muted">For an overnight shift, enter the end time on the next morning.</p>
+              <label>Note (optional) <input type="text" id="shift-note" autocomplete="off" maxlength="200"></label>
+              <div><button type="submit">Add shift</button></div>
+            </div>
+          </form>
+          <p id="shift-status" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <div id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+        <section class="panel" aria-labelledby="notes-heading">
+          <h2 id="notes-heading">Caregiver notes</h2>
+          <form id="note-form" novalidate>
+            <label>New note <textarea id="note-text" rows="3" maxlength="1000"></textarea></label>
+            <div class="actions"><button type="submit">Save note</button></div>
+          </form>
+          <p id="note-status" role="status" aria-live="polite"></p>
+          <ul id="note-list" class="care-list"></ul>
+        </section>
+      </div>
+
       <p><a href="./" id="sign-out">Sign out</a></p>
     </section>
   </main>
 
+  <script src="./caregiver.js"></script>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth =
@@ -248,9 +431,11 @@
       .then(loadPatientRecord)
       .catch(function () {
         document.getElementById("loading").hidden = true;
+        document.getElementById("record").hidden = true;
+        document.getElementById("signed-out").hidden = false;
         if (cameBackFromAuth) {
           showError(
-            "We could not sign in or load your patient record. Please try signing in again."
+            "We could not sign in or load the patient record. Please try signing in again."
           );
         }
       });
@@ -258,6 +443,7 @@
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
       sessionStorage.clear();
+      localStorage.removeItem("caregiver-name");
       location.href = "./";
     });
 
@@ -269,7 +455,35 @@
       });
     });
 
-    // Loads the signed-in patient's Patient resource and Observations.
+    // Tabs: click, or use the left and right arrow keys, Home, and End.
+    var tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+
+    function selectTab(selected) {
+      tabs.forEach(function (tab) {
+        var active = tab === selected;
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
+      });
+    }
+
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener("click", function () { selectTab(tab); });
+      tab.addEventListener("keydown", function (event) {
+        var target = {
+          ArrowRight: (index + 1) % tabs.length,
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1
+        }[event.key];
+        if (target === undefined) return;
+        event.preventDefault();
+        selectTab(tabs[target]);
+        tabs[target].focus();
+      });
+    });
+
+    // Loads the Patient, then conditions, results, and the caregiver tabs.
     function loadPatientRecord(client) {
       return client.patient.read().then(function (patient) {
         signedInPatient = patient;
@@ -278,6 +492,9 @@
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
 
+        CareApp.start(client);
+        loadConditions(client, client.patient.id);
+
         return searchPatientObservations(client, client.patient.id)
           .then(function (observations) {
             patientObservations = observations;
@@ -285,7 +502,7 @@
           })
           .catch(function () {
             showError(
-              "Your patient information loaded, but recent results could not be retrieved. Please try again later."
+              "Patient information loaded, but recent results could not be retrieved. Please try again later."
             );
           })
           .then(function () {
@@ -314,6 +531,76 @@
           .filter(function (resource) {
             return resource && resource.resourceType === "Observation";
           });
+      });
+    }
+
+    // Reads the patient's conditions and shows each name and clinical status.
+    // Current conditions come first; resolved ones are under "Past conditions".
+    function loadConditions(client, patientId) {
+      var status = document.getElementById("conditions-status");
+
+      return client.request(
+        "Condition?patient=" + encodeURIComponent(patientId) + "&_count=200"
+      ).then(function (bundle) {
+        var seen = {};
+        var current = [];
+        var past = [];
+
+        ((bundle && bundle.entry) || []).forEach(function (entry) {
+          var item = entry.resource;
+          if (!item || item.resourceType !== "Condition") return;
+          var verification = codeOf(item.verificationStatus);
+          if (verification === "entered-in-error" || verification === "refuted") return;
+
+          var name = (item.code && (item.code.text ||
+            (item.code.coding || []).map(function (coding) {
+              return coding.display;
+            }).filter(Boolean)[0])) || "Unnamed condition";
+          var clinical = codeOf(item.clinicalStatus);
+          var isPast = ["resolved", "inactive", "remission"].indexOf(clinical) >= 0;
+          if (seen[name + "|" + clinical]) return;
+          seen[name + "|" + clinical] = true;
+          (isPast ? past : current).push({
+            name: name,
+            status: clinical
+              ? clinical.charAt(0).toUpperCase() + clinical.slice(1)
+              : "Status not recorded"
+          });
+        });
+
+        var more = ((bundle && bundle.link) || []).some(function (link) {
+          return link.relation === "next";
+        });
+        status.textContent = more ? "Showing the first 200 condition records."
+          : current.length ? "" : "No current conditions are recorded.";
+        renderConditions("conditions", current);
+        renderConditions("past-conditions-list", past);
+        document.getElementById("past-conditions").hidden = past.length === 0;
+      }).catch(function () {
+        status.textContent = "Health conditions could not be loaded. Please try again later.";
+      });
+    }
+
+    function codeOf(concept) {
+      var coding = concept && (concept.coding || [])[0];
+      return (coding && coding.code) || "";
+    }
+
+    function renderConditions(listId, conditions) {
+      var list = document.getElementById(listId);
+      list.textContent = "";
+      conditions.forEach(function (condition) {
+        var row = document.createElement("li");
+        row.className = "result-row";
+        var name = document.createElement("span");
+        name.className = "result-label";
+        name.textContent = condition.name;
+        var status = document.createElement("span");
+        status.className = "result-value";
+        status.textContent = condition.status;
+        row.appendChild(name);
+        row.appendChild(status);
+        list.appendChild(row);
       });
     }
 
@@ -480,10 +767,12 @@
       node.appendChild(date);
     }
 
-    // Formats every numeric measurement to exactly two decimal places.
+    // Rounds results to at most two decimal places: 72.4567 -> 72.46, 120 -> 120.
+    // Medication doses do not use this; they are shown exactly as recorded.
     function formatNumber(value) {
       var number = Number(value);
-      return Number.isFinite(number) ? number.toFixed(2) : String(value);
+      return Number.isFinite(number)
+        ? String(Number(number.toFixed(2))) : String(value);
     }
 
     function formatQuantity(quantity) {
@@ -738,4 +1027,4 @@
     }
   </script>
 </body>
-</html> 
+</html>
