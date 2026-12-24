@@ -141,10 +141,28 @@
       background: #fff6e0;
     }
 
+    .due-reminder {
+      position: sticky;
+      top: 0.5rem;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      border: 2px solid #a12b2b;
+      border-radius: 0.5rem;
+      background: #fff;
+      color: #7d2020;
+    }
+
+    #google-links li { margin: 0.4rem 0; }
+
     label { display: block; font-weight: 600; }
-    input, textarea { font: inherit; padding: 0.5rem; border: 1px solid #6b7a8a; border-radius: 0.4rem; }
+    input, textarea, select { font: inherit; padding: 0.5rem; border: 1px solid #6b7a8a; border-radius: 0.4rem; }
     input[type="text"], textarea { display: block; width: 100%; margin-top: 0.2rem; }
-    input:focus-visible, textarea:focus-visible, button:focus-visible {
+    input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
       outline: 3px solid #1769aa;
       outline-offset: 2px;
     }
@@ -193,6 +211,9 @@
     .times-form { margin-top: 1rem; padding: 1rem; background: #f5f7fa; border-radius: 0.5rem; }
     .times-form fieldset { margin: 1rem 0 0; border: 1px solid #d8e0e8; border-radius: 0.4rem; }
     .times-form > button { margin-top: 0.6rem; }
+    select { background: #fff; color: inherit; margin-right: 0.3rem; }
+    .field-row .time-picker { margin: 0; padding: 0; border: 0; }
+    .time-picker legend { padding: 0; font-weight: 600; }
     .check { display: inline-block; margin-right: 0.8rem; font-weight: 400; }
 
     button.small { padding: 0.45rem 0.75rem; background: #fff; color: #0759a5; }
@@ -207,7 +228,7 @@
       font-weight: 700;
     }
 
-    .badge.given { color: #1d6137; }
+    .badge.taken { color: #1d6137; }
     .badge.due { color: #7a4d00; }
     .badge.overdue { color: #fff; background: #a12b2b; }
     .badge.upcoming { color: #455465; }
@@ -246,14 +267,20 @@
     <section id="record" hidden aria-label="Patient record">
       <p class="demo-notice">
         <strong>Demo only.</strong> What you enter is saved on a public test server
-        that anyone can read and that may be cleared. Do not enter real names or health details.
+        that anyone can read. Signing out deletes what you added. Do not enter real names or health details.
       </p>
 
-      <label for="caregiver-name">Your name (shown on doses and notes you record)
-        <input type="text" id="caregiver-name" autocomplete="off" maxlength="80">
+      <label for="caregiver-name">Your name (shown on what you add)
+        <input type="text" id="caregiver-name" autocomplete="off" maxlength="80" aria-describedby="name-help">
       </label>
+      <p id="name-help" class="muted">You can only remove or change what you added, using the same name on the same device.</p>
       <p><span id="sync-status" class="muted" role="status"></span>
         <button id="refresh" class="small" type="button">Refresh</button></p>
+
+      <div id="due-reminder" class="due-reminder" hidden>
+        <strong id="due-text" role="alert"></strong>
+        <button id="dismiss-reminder" class="small" type="button">Dismiss</button>
+      </div>
 
       <div role="tablist" aria-label="Sections">
         <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="true">Patient</button>
@@ -350,13 +377,25 @@
 
         <section class="panel" aria-labelledby="reminders-heading">
           <h2 id="reminders-heading">Reminders</h2>
-          <p>Browser alerts only work while this page is open. For reminders when it is closed,
-            add the calendar file to your phone.</p>
+          <p>While this page is open, due doses can appear at the top of the page.</p>
           <div class="actions">
-            <button id="enable-alerts" class="small" type="button">Turn on browser alerts</button>
-            <button id="download-calendar" class="small" type="button" disabled>Download calendar file</button>
+            <button id="toggle-reminders" class="small" type="button">Turn on reminders</button>
           </div>
-          <p id="alert-status" class="muted" role="status" aria-live="polite"></p>
+          <p id="reminder-status" class="muted" role="status" aria-live="polite"></p>
+
+          <h3>Add to your calendar</h3>
+          <p>Calendar reminders also work when this page is closed.</p>
+          <div class="actions">
+            <button id="google-calendar" class="small" type="button" aria-expanded="false" aria-controls="google-panel">Google Calendar</button>
+            <button id="download-calendar" class="small" type="button">Download calendar file</button>
+          </div>
+          <div id="google-panel" hidden>
+            <p>Choose each one, then press <strong>Save</strong> in Google Calendar.
+              Google uses your usual notification time, which may be before the dose is due.</p>
+            <ul id="google-links"></ul>
+            <p class="muted">Adding one twice creates a duplicate. To stop or change a reminder, edit it in Google Calendar.</p>
+          </div>
+          <p id="calendar-status" class="muted" role="status" aria-live="polite"></p>
         </section>
 
         <section class="panel" aria-labelledby="meds-heading">
@@ -384,9 +423,8 @@
               <label>Caregiver name <input type="text" id="shift-name" autocomplete="off" maxlength="80"></label>
               <div class="field-row">
                 <label>Date<br><input type="date" id="shift-date"></label>
-                <label>Start<br><input type="time" id="shift-start"></label>
-                <label>End<br><input type="time" id="shift-end"></label>
               </div>
+              <div class="field-row" id="shift-times"></div>
               <p class="muted">For an overnight shift, enter the end time on the next morning.</p>
               <label>Note (optional) <input type="text" id="shift-note" autocomplete="off" maxlength="200"></label>
               <div><button type="submit">Add shift</button></div>
@@ -408,7 +446,9 @@
         </section>
       </div>
 
-      <p><a href="./" id="sign-out">Sign out</a></p>
+      <p><a href="./" id="sign-out">Sign out and delete my entries</a></p>
+      <p id="sign-out-status" class="muted" role="status" aria-live="polite"></p>
+      <button id="sign-out-anyway" class="small" type="button" hidden>Sign out without deleting</button>
     </section>
   </main>
 
@@ -440,12 +480,40 @@
         }
       });
 
+    // Signing out deletes what this person added. The last person to sign out
+    // clears everything, so the next person starts blank.
+    var signingOut = false;
+
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
-      sessionStorage.clear();
-      localStorage.removeItem("caregiver-name");
-      location.href = "./";
+      if (signingOut) return;
+      if (!confirm(
+        "Sign out? This deletes the doses, reminder times, shifts, and notes you added. " +
+        "Entries from others who are still signed in are kept. If no one else is " +
+        "signed in, everything added in this app for this patient is deleted."
+      )) return;
+
+      signingOut = true;
+      var status = document.getElementById("sign-out-status");
+      status.textContent = "Deleting your entries and signing out…";
+
+      CareApp.signOut().then(leave, function () {
+        signingOut = false;
+        status.textContent = "Some entries could not be deleted, so you are still signed in. " +
+          "Check your connection and try again.";
+        document.getElementById("sign-out-anyway").hidden = false;
+      });
     });
+
+    document.getElementById("sign-out-anyway").addEventListener("click", function () {
+      CareApp.forgetDevice(false);
+      leave();
+    });
+
+    function leave() {
+      sessionStorage.clear();
+      location.href = "./";
+    }
 
     document.getElementById("share").addEventListener("click", function () {
       createHealthLink().catch(function (error) {
