@@ -21,6 +21,12 @@ Caregivers can only undo, remove, or change what they added themselves: doses, r
 
 This is a rule in the app, not security. The public test server itself lets anyone edit its data.
 
+### Reset on sign-out
+
+This is a demo on a public server, so **Sign out and reset** gives the next person a blank start. After a confirmation, it deletes all doses, reminder times, shifts, and notes added in this app for that patient, **including those from other caregivers**, and clears the name and settings on that device. The patient's original records are not touched.
+
+Closing the tab does not reset anything; only signing out does. The public server may keep old versions of deleted records. Events already added to a calendar stay there.
+
 ### Medications and reminders
 
 - The list uses `MedicationStatement`. If the patient has no active ones, it uses active `MedicationRequest` prescriptions and labels them.
@@ -47,7 +53,7 @@ This is a rule in the app, not security. The public test server itself lets anyo
 | Reminder times | `Task` | Read and write |
 | Notes | `Communication` | Read and write |
 
-Removing an entry marks it inactive or entered in error; it is not deleted from the server.
+Removing a single entry marks it inactive or entered in error. Signing out deletes all of them.
 
 ## Files
 

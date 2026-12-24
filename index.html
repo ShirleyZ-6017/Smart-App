@@ -267,7 +267,7 @@
     <section id="record" hidden aria-label="Patient record">
       <p class="demo-notice">
         <strong>Demo only.</strong> What you enter is saved on a public test server
-        that anyone can read and that may be cleared. Do not enter real names or health details.
+        that anyone can read. Signing out deletes everything added here for this patient. Do not enter real names or health details.
       </p>
 
       <label for="caregiver-name">Your name (shown on what you add)
@@ -446,7 +446,9 @@
         </section>
       </div>
 
-      <p><a href="./" id="sign-out">Sign out</a></p>
+      <p><a href="./" id="sign-out">Sign out and reset</a></p>
+      <p id="sign-out-status" class="muted" role="status" aria-live="polite"></p>
+      <button id="sign-out-anyway" class="small" type="button" hidden>Sign out without deleting</button>
     </section>
   </main>
 
@@ -478,12 +480,39 @@
         }
       });
 
+    // Signing out resets the demo: it deletes what caregivers added for this
+    // patient, then clears this device, so the next person starts blank.
+    var signingOut = false;
+
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
-      sessionStorage.clear();
-      localStorage.removeItem("caregiver-name");
-      location.href = "./";
+      if (signingOut) return;
+      if (!confirm(
+        "Sign out and reset? This deletes all doses, reminder times, shifts, and notes " +
+        "added in this app for this patient, including those from other caregivers."
+      )) return;
+
+      signingOut = true;
+      var status = document.getElementById("sign-out-status");
+      status.textContent = "Clearing entries and signing out…";
+
+      CareApp.clearEntries().then(finishSignOut, function () {
+        signingOut = false;
+        status.textContent = "Some entries could not be deleted, so you are still signed in. " +
+          "Check your connection and try again.";
+        document.getElementById("sign-out-anyway").hidden = false;
+      });
     });
+
+    document.getElementById("sign-out-anyway").addEventListener("click", finishSignOut);
+
+    function finishSignOut() {
+      sessionStorage.clear();
+      ["caregiver-name", "caregiver-tags", "caregiver-reminders"].forEach(function (key) {
+        localStorage.removeItem(key);
+      });
+      location.href = "./";
+    }
 
     document.getElementById("share").addEventListener("click", function () {
       createHealthLink().catch(function (error) {

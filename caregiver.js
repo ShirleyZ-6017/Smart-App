@@ -247,7 +247,7 @@ var CareApp = (function () {
     var merged = list.slice();
     Object.keys(recentSaves).forEach(function (key) {
       var item = recentSaves[key];
-      if (Date.now() - item.at > 5 * MINUTE) { delete recentSaves[key]; return; }
+      if (Date.now() - item.at > 2 * MINUTE) { delete recentSaves[key]; return; }
       if (item.resource.resourceType !== type) return;
       var index = merged.findIndex(function (other) { return other.id === item.resource.id; });
       if (index < 0) merged.push(item.resource);
@@ -1341,10 +1341,11 @@ var CareApp = (function () {
   }
 
   var refreshing = false;
+  var clearing = false;
 
   // Reloads everything so changes from other caregivers appear.
   function refresh() {
-    if (refreshing) return Promise.resolve();
+    if (refreshing || clearing) return Promise.resolve();
     refreshing = true;
     var loaders = {
       meds: loadMeds, doses: loadDoses, reminders: loadReminders,
@@ -1371,6 +1372,56 @@ var CareApp = (function () {
     var name = byId("caregiver-name").value.trim();
     try { localStorage.setItem("caregiver-name", name); } catch (error) {}
     renderAll();
+  }
+
+  // ---------- Reset on sign-out ----------
+
+  // Deletes everything this app saved for this patient, from every caregiver,
+  // so the next person starts blank. Only records carrying this app's own
+  // identifier are deleted; the patient's original records are left alone.
+  function clearEntries() {
+    if (!client) return Promise.resolve();
+    clearing = true;
+    return Promise.all([
+      clearType("MedicationAdministration", "patient=" + encodeURIComponent(patientId), "dose"),
+      clearType("Task", "patient=" + encodeURIComponent(patientId), "reminder"),
+      clearType("Communication", "patient=" + encodeURIComponent(patientId), "note"),
+      clearType("Schedule", "actor=" + encodeURIComponent("Patient/" + patientId), "shift")
+    ]).catch(function (error) {
+      clearing = false;
+      throw error;
+    });
+  }
+
+  function clearType(type, patientFilter, kind) {
+    var removed = {};
+
+    function nextPage() {
+      return search(type + "?" + patientFilter + "&identifier=" +
+        encodeURIComponent(ID_SYSTEM + kind + "|") + "&_count=" + PAGE_SIZE).then(function (list) {
+        var ours = withRecentSaves(list, type).filter(function (item) {
+          return item.resourceType === type && ourId(item, kind) && !removed[item.id];
+        });
+        if (!ours.length) return;
+        return removeAll(ours).then(nextPage);
+      });
+    }
+
+    // Ten at a time, to go easy on the shared server.
+    function removeAll(items) {
+      if (!items.length) return Promise.resolve();
+      return Promise.all(items.slice(0, 10).map(function (item) {
+        return client["delete"](type + "/" + item.id).catch(function (error) {
+          // Already deleted, for example by another caregiver signing out.
+          if (!/\b(404|410)\b/.test(String(error && error.message))) throw error;
+        }).then(function () {
+          removed[item.id] = true;
+          delete recentSaves[type + "/" + item.id];
+        });
+      })).then(function () { return removeAll(items.slice(10)); });
+    }
+
+    return nextPage();
   }
 
   function start(signedInClient) {
@@ -1410,5 +1461,5 @@ var CareApp = (function () {
     return refresh();
   }
 
-  return { start: start };
+  return { start: start, clearEntries: clearEntries };
 })();
