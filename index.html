@@ -160,9 +160,9 @@
     #google-links li { margin: 0.4rem 0; }
 
     label { display: block; font-weight: 600; }
-    input, textarea { font: inherit; padding: 0.5rem; border: 1px solid #6b7a8a; border-radius: 0.4rem; }
+    input, textarea, select { font: inherit; padding: 0.5rem; border: 1px solid #6b7a8a; border-radius: 0.4rem; }
     input[type="text"], textarea { display: block; width: 100%; margin-top: 0.2rem; }
-    input:focus-visible, textarea:focus-visible, button:focus-visible {
+    input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
       outline: 3px solid #1769aa;
       outline-offset: 2px;
     }
@@ -211,6 +211,9 @@
     .times-form { margin-top: 1rem; padding: 1rem; background: #f5f7fa; border-radius: 0.5rem; }
     .times-form fieldset { margin: 1rem 0 0; border: 1px solid #d8e0e8; border-radius: 0.4rem; }
     .times-form > button { margin-top: 0.6rem; }
+    select { background: #fff; color: inherit; margin-right: 0.3rem; }
+    .field-row .time-picker { margin: 0; padding: 0; border: 0; }
+    .time-picker legend { padding: 0; font-weight: 600; }
     .check { display: inline-block; margin-right: 0.8rem; font-weight: 400; }
 
     button.small { padding: 0.45rem 0.75rem; background: #fff; color: #0759a5; }
@@ -225,7 +228,7 @@
       font-weight: 700;
     }
 
-    .badge.given { color: #1d6137; }
+    .badge.taken { color: #1d6137; }
     .badge.due { color: #7a4d00; }
     .badge.overdue { color: #fff; background: #a12b2b; }
     .badge.upcoming { color: #455465; }
@@ -267,9 +270,10 @@
         that anyone can read and that may be cleared. Do not enter real names or health details.
       </p>
 
-      <label for="caregiver-name">Your name (shown on doses and notes you record)
-        <input type="text" id="caregiver-name" autocomplete="off" maxlength="80">
+      <label for="caregiver-name">Your name (shown on what you add)
+        <input type="text" id="caregiver-name" autocomplete="off" maxlength="80" aria-describedby="name-help">
       </label>
+      <p id="name-help" class="muted">You can only remove or change what you added, using the same name on the same device.</p>
       <p><span id="sync-status" class="muted" role="status"></span>
         <button id="refresh" class="small" type="button">Refresh</button></p>
 
@@ -419,9 +423,8 @@
               <label>Caregiver name <input type="text" id="shift-name" autocomplete="off" maxlength="80"></label>
               <div class="field-row">
                 <label>Date<br><input type="date" id="shift-date"></label>
-                <label>Start<br><input type="time" id="shift-start"></label>
-                <label>End<br><input type="time" id="shift-end"></label>
               </div>
+              <div class="field-row" id="shift-times"></div>
               <p class="muted">For an overnight shift, enter the end time on the next morning.</p>
               <label>Note (optional) <input type="text" id="shift-note" autocomplete="off" maxlength="200"></label>
               <div><button type="submit">Add shift</button></div>

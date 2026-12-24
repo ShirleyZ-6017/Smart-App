@@ -5,7 +5,7 @@
 // existing medication or condition records.
 //
 //   Shift          -> Schedule                  (who covers which hours)
-//   Dose given     -> MedicationAdministration  (what was given, when, by whom)
+//   Dose taken     -> MedicationAdministration  (what was taken, when, who recorded it)
 //   Reminder times -> Task                      (times a caregiver chose)
 //   Note           -> Communication
 var CareApp = (function () {
@@ -117,7 +117,89 @@ var CareApp = (function () {
     return [{ system: ID_SYSTEM + kind, value: value || crypto.randomUUID() }];
   }
 
+  // ---------- Who added what ----------
+  //
+  // Everyone signs in as the same patient, so the server cannot tell caregivers
+  // apart. Each entry carries a random tag for the name and device that added
+  // it, and only a matching name on the same device can change or remove it.
+  // This is a check in the app, not security: the test server accepts any edit.
+
+  // Makes a new tag only when "create" is set, so half-typed names get none.
+  function ownerTag(create) {
+    var name = byId("caregiver-name").value.trim().toLowerCase();
+    if (!name) return null;
+    var tags = {};
+    try { tags = JSON.parse(localStorage.getItem("caregiver-tags")) || {}; } catch (error) {}
+    var key = "name:" + name;
+    if (!tags[key] && !create) return memoryTags[key] || null;
+    if (!tags[key]) {
+      tags[key] = memoryTags[key] || crypto.randomUUID();
+      memoryTags[key] = tags[key];
+      try { localStorage.setItem("caregiver-tags", JSON.stringify(tags)); } catch (error) {}
+    }
+    return tags[key];
+  }
+
+  var memoryTags = {};   // keeps tags for this visit if storage is unavailable
+
+  function isMine(resource) {
+    var owner = ourId(resource, "owner");
+    return !!owner && owner === ownerTag();
+  }
+
+  // Times saved before entries had owners can be taken over by anyone.
+  // Otherwise nobody could ever correct them.
+  function canChangeTimes(task) {
+    return !task || !ourId(task, "owner") || isMine(task);
+  }
+
+  function owned(kind, value) {
+    return identifier(kind, value).concat({ system: ID_SYSTEM + "owner", value: ownerTag(true) });
+  }
+
   function patientReference() { return { reference: "Patient/" + patientId }; }
+
+  // Hour, minute (every 10 minutes), and AM/PM menus. Browsers' own time boxes
+  // are not used because some phones ignore a 10-minute step.
+  // read() returns "HH:MM", or "" if no hour is chosen.
+  function timePicker(label, value) {
+    var node = el("fieldset", "time-picker");
+    node.appendChild(el("legend", "", label));
+
+    function menu(name, options, selected) {
+      var select = el("select");
+      select.setAttribute("aria-label", label + " " + name);
+      options.forEach(function (option) {
+        var item = el("option", "", option[1]);
+        item.value = option[0];
+        select.appendChild(item);
+      });
+      select.value = selected;
+      node.appendChild(select);
+      return select;
+    }
+
+    var part = value ? value.split(":").map(Number) : null;
+    var hours = [["", "Hour"]];
+    for (var i = 1; i <= 12; i += 1) hours.push([String(i), String(i)]);
+    var minutes = ["00", "10", "20", "30", "40", "50"];
+    // A time already in the record, such as 8:15, is kept rather than changed.
+    if (part && minutes.indexOf(pad(part[1])) < 0) minutes = minutes.concat(pad(part[1])).sort();
+
+    var hour = menu("hour", hours, part ? String(part[0] % 12 || 12) : "");
+    var minute = menu("minutes", minutes.map(function (item) { return [item, ":" + item]; }),
+      part ? pad(part[1]) : "00");
+    var half = menu("AM or PM", [["AM", "AM"], ["PM", "PM"]], part && part[0] >= 12 ? "PM" : "AM");
+
+    return {
+      node: node,
+      focus: function () { hour.focus(); },
+      read: function () {
+        if (!hour.value) return "";
+        return pad(Number(hour.value) % 12 + (half.value === "PM" ? 12 : 0)) + ":" + minute.value;
+      }
+    };
+  }
 
   function setStatus(id, message, isError) {
     var node = byId(id);
@@ -323,6 +405,7 @@ var CareApp = (function () {
       return {
         rules: toRules(repeat),
         source: "caregiver",
+        setBy: (task.requester && task.requester.display) || "a caregiver",
         since: parseDate(task.lastModified)
       };
     }
@@ -401,7 +484,7 @@ var CareApp = (function () {
   }
 
   function slotState(slot, now) {
-    if (slot.dose) return "given";
+    if (slot.dose) return "taken";
     if (now - slot.at > OVERDUE_AFTER) return "overdue";
     if (slot.at - now <= DUE_EARLY) return "due";
     return "upcoming";
@@ -412,7 +495,7 @@ var CareApp = (function () {
       (dose.effectivePeriod && dose.effectivePeriod.start));
   }
 
-  function doseGiver(dose) {
+  function doseRecorder(dose) {
     var actor = ((dose.performer || [])[0] || {}).actor || {};
     return actor.display || "name not recorded";
   }
@@ -458,8 +541,8 @@ var CareApp = (function () {
 
     var now = new Date();
     var slots = doseSlots(now);
-    var count = { given: 0, overdue: 0, due: 0, upcoming: 0 };
-    var labels = { given: "Given", overdue: "Overdue", due: "Due now", upcoming: "Upcoming" };
+    var count = { taken: 0, overdue: 0, due: 0, upcoming: 0 };
+    var labels = { taken: "Taken", overdue: "Overdue", due: "Due now", upcoming: "Upcoming" };
 
     slots.forEach(function (slot) {
       var state = slotState(slot, now);
@@ -471,13 +554,13 @@ var CareApp = (function () {
       var yesterday = dateKey(slot.at) !== dateKey(now) ? "Yesterday " : "";
       info.appendChild(el("strong", "", " " + yesterday + showTime(slot.at) + " · " + slot.med.name));
       info.appendChild(el("span", "result-date", slot.dose
-        ? "Given by " + doseGiver(slot.dose) + " at " + showTime(doseTime(slot.dose))
+        ? "Taken at " + showTime(doseTime(slot.dose)) + " · recorded by " + doseRecorder(slot.dose)
         : "Dose: " + doseText(slot.med)));
       row.appendChild(info);
       if (!slot.dose) {
-        row.appendChild(button("Mark given", "give-" + slot.id, function (node) {
+        row.appendChild(button("Mark as taken", "take-" + slot.id, function (node) {
           recordDose(slot.med, slot, node);
-        }, "Mark given: " + slot.med.name + ", " + showTime(slot.at)));
+        }, "Mark as taken: " + slot.med.name + ", " + showTime(slot.at)));
       }
       list.appendChild(row);
     });
@@ -487,7 +570,7 @@ var CareApp = (function () {
         ? "No doses scheduled today. Set times below to get reminders."
         : "No current medications are recorded.";
     } else {
-      summary.textContent = count.given + " of " + slots.length + " given"
+      summary.textContent = count.taken + " of " + slots.length + " taken"
         + (count.overdue ? " · " + count.overdue + " overdue" : "")
         + (count.due ? " · " + count.due + " due now" : "");
       if (count.overdue) summary.className = "problem";
@@ -518,8 +601,8 @@ var CareApp = (function () {
 
       var when = times.rules.length
         ? timesText(times.rules) + (times.source === "caregiver"
-          ? " (set by a caregiver)" : " (from the record)")
-        : times.source === "caregiver" ? "Reminders are off" : "No exact times set";
+          ? " (set by " + times.setBy + ")" : " (from the record)")
+        : times.source === "caregiver" ? "Reminders turned off by " + times.setBy : "No exact times set";
       card.appendChild(el("p", "", "When to take: " + when));
 
       if (med.type === "MedicationRequest") {
@@ -531,10 +614,14 @@ var CareApp = (function () {
         "times-" + med.key, function () { openTimesForm(med, card); },
         (times.rules.length ? "Change" : "Set") + " reminder times for " + med.name);
       timesButton.disabled = !data.ok.reminders;
-      actions.appendChild(timesButton);
+      if (canChangeTimes(reminderFor(med))) {
+        actions.appendChild(timesButton);
+      } else {
+        card.appendChild(el("p", "result-date", "Only " + times.setBy + " can change these times."));
+      }
       actions.appendChild(button("Record a dose now", "extra-" + med.key, function (node) {
         recordDose(med, null, node);
-      }, "Record a dose of " + med.name + " given now"));
+      }, "Record a dose of " + med.name + " taken now"));
       card.appendChild(actions);
       list.appendChild(card);
     });
@@ -564,9 +651,9 @@ var CareApp = (function () {
         (dose.medicationReference || {}).display || "Medication";
       info.appendChild(el("strong", "", name));
       info.appendChild(el("span", "result-date",
-        showDateTime(doseTime(dose)) + " · " + doseGiver(dose)));
+        showDateTime(doseTime(dose)) + " · " + doseRecorder(dose)));
       row.appendChild(info);
-      if (ourId(dose, "dose")) {
+      if (ourId(dose, "dose") && isMine(dose)) {
         row.appendChild(button("Undo", "undo-" + dose.id, function (node) {
           undoDose(dose, node);
         }, "Undo recorded dose of " + name));
@@ -586,7 +673,7 @@ var CareApp = (function () {
     return name;
   }
 
-  // Saves a dose as given now. For a scheduled dose it first checks whether
+  // Saves a dose as taken now. For a scheduled dose it first checks whether
   // another caregiver has already recorded it.
   function recordDose(med, slot, node) {
     var name = requireName("med-status");
@@ -599,14 +686,14 @@ var CareApp = (function () {
       data.ok.doses = true;
       var existing = slot && doseForSlot(slot.id);
       if (existing) {
-        setStatus("med-status", med.name + " was already given by " + doseGiver(existing) +
-          " at " + showTime(doseTime(existing)) + ". Do not give it again.", true);
+        setStatus("med-status", med.name + " was already taken at " + showTime(doseTime(existing)) +
+          ", recorded by " + doseRecorder(existing) + ". Do not give it again.", true);
         return;
       }
 
       var resource = {
         resourceType: "MedicationAdministration",
-        identifier: identifier("dose", slot ? slot.id : null),
+        identifier: owned("dose", slot ? slot.id : null),
         status: "completed",
         subject: patientReference(),
         effectiveDateTime: new Date().toISOString(),
@@ -624,7 +711,7 @@ var CareApp = (function () {
 
       return save(resource).then(function (saved) {
         data.doses.push(saved);
-        setStatus("med-status", med.name + " recorded as given by " + name + ".");
+        setStatus("med-status", med.name + " recorded as taken.");
       });
     }).catch(function (error) {
       setStatus("med-status", "The dose was not saved. " + errorText(error), true);
@@ -635,6 +722,7 @@ var CareApp = (function () {
   }
 
   function undoDose(dose, node) {
+    if (!isMine(dose)) { renderMeds(); return; }
     node.disabled = true;
     save(Object.assign({}, dose, { status: "entered-in-error" })).then(function () {
       data.doses = data.doses.filter(function (item) { return item.id !== dose.id; });
@@ -669,16 +757,14 @@ var CareApp = (function () {
       : "Check the label or ask the pharmacist. Any times filled in below are only suggestions."));
 
     var timeBox = el("div", "field-row");
+    var pickers = [];
     function addTime(value) {
-      var label = el("label", "", "Time ");
-      var input = el("input");
-      input.type = "time";
-      input.value = value || "";
-      label.appendChild(input);
-      timeBox.appendChild(label);
-      return input;
+      var picker = timePicker("Time " + (pickers.length + 1), value);
+      pickers.push(picker);
+      timeBox.appendChild(picker.node);
+      return picker;
     }
-    (current.length ? current : [""]).forEach(addTime);
+    (current.length ? current : [""]).forEach(function (time) { addTime(time); });
     form.appendChild(timeBox);
     form.appendChild(button("Add another time", "add-time", function () { addTime("").focus(); }));
 
@@ -714,8 +800,7 @@ var CareApp = (function () {
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      var chosen = Array.from(timeBox.querySelectorAll("input"))
-        .map(function (input) { return input.value; })
+      var chosen = pickers.map(function (picker) { return picker.read(); })
         .filter(function (value, index, all) { return value && all.indexOf(value) === index; })
         .sort();
       var chosenDays = Array.from(dayBox.querySelectorAll("input:checked"))
@@ -728,7 +813,7 @@ var CareApp = (function () {
     });
 
     card.appendChild(form);
-    timeBox.querySelector("input").focus();
+    pickers[0].focus();
   }
 
   function closeTimesForm() {
@@ -741,36 +826,58 @@ var CareApp = (function () {
 
   // Saves reminder times as a Task. An empty list turns reminders off.
   function saveTimes(med, times, days, submit, message) {
+    var name = byId("caregiver-name").value.trim();
+    if (!name) {
+      message.textContent = "Enter your name at the top of the page first.";
+      byId("caregiver-name").focus();
+      return;
+    }
     submit.disabled = true;
     message.textContent = "";
-    var existing = reminderFor(med);
-    var now = new Date().toISOString();
-    var input = { type: { text: "Reminder times" } };
-    if (times.length) {
-      input.valueTiming = { repeat: {
-        dayOfWeek: days,
-        timeOfDay: times.map(function (time) { return time + ":00"; })
-      } };
-    } else {
-      input.valueString = "off";
-    }
 
-    save(Object.assign({}, existing || {
-      resourceType: "Task",
-      identifier: identifier("reminder", med.key),
-      status: "requested",
-      intent: "plan",
-      code: { text: "Medication reminder times" },
-      focus: { reference: med.key },
-      "for": patientReference(),
-      authoredOn: now
-    }, { lastModified: now, input: [input] })).then(function (saved) {
-      data.reminders = data.reminders.filter(function (item) { return item.id !== saved.id; });
-      data.reminders.push(saved);
-      setStatus("med-status", times.length
-        ? "Reminder times saved for " + med.name + "."
-        : "Reminders turned off for " + med.name + ".");
-      closeTimesForm();
+    // Check first whether someone else has set times since this page loaded.
+    loadReminders().then(function (reminders) {
+      data.reminders = reminders;
+      var existing = reminderFor(med);
+      if (!canChangeTimes(existing)) {
+        setStatus("med-status", "Someone else has already set times for " + med.name +
+          ". Only they can change them.", true);
+        closeTimesForm();
+        return;
+      }
+
+      var now = new Date().toISOString();
+      var input = { type: { text: "Reminder times" } };
+      if (times.length) {
+        input.valueTiming = { repeat: {
+          dayOfWeek: days,
+          timeOfDay: times.map(function (time) { return time + ":00"; })
+        } };
+      } else {
+        input.valueString = "off";
+      }
+
+      return save(Object.assign({}, existing || {
+        resourceType: "Task",
+        status: "requested",
+        intent: "plan",
+        code: { text: "Medication reminder times" },
+        focus: { reference: med.key },
+        "for": patientReference(),
+        authoredOn: now
+      }, {
+        identifier: owned("reminder", med.key),
+        requester: { display: name },
+        lastModified: now,
+        input: [input]
+      })).then(function (saved) {
+        data.reminders = data.reminders.filter(function (item) { return item.id !== saved.id; });
+        data.reminders.push(saved);
+        setStatus("med-status", times.length
+          ? "Reminder times saved for " + med.name + "."
+          : "Reminders turned off for " + med.name + ".");
+        closeTimesForm();
+      });
     }).catch(function (error) {
       submit.disabled = false;
       message.textContent = "The times were not saved. " + errorText(error);
@@ -829,7 +936,7 @@ var CareApp = (function () {
     if (byId("reminder-status").textContent !== message) setStatus("reminder-status", message);
   }
 
-  // Doses to remind about now. Empty if we cannot tell what was already given.
+  // Doses to remind about now. Empty if we cannot tell what was already taken.
   function dueSlots() {
     if (!remindersOn || !data.ok.meds || !data.ok.doses || !data.ok.reminders) return [];
     var now = new Date();
@@ -916,7 +1023,7 @@ var CareApp = (function () {
           repeat: rule.days.length === 7 ? "FREQ=DAILY" : "FREQ=WEEKLY;BYDAY=" +
             rule.days.map(function (code) { return code.slice(0, 2).toUpperCase(); }).join(","),
           title: "Medication: " + med.name,
-          details: "Dose: " + doseText(med) + ". Check the app first to see if it was already given."
+          details: "Dose: " + doseText(med) + ". Check the app first to see if it was already taken."
         });
       });
     });
@@ -1062,7 +1169,7 @@ var CareApp = (function () {
             ? showTime(shift.end) : showDateTime(shift.end))));
         if (shift.item.comment) info.appendChild(el("span", "note-text", shift.item.comment));
         row.appendChild(info);
-        if (ourId(shift.item, "shift")) {
+        if (isMine(shift.item)) {
           row.appendChild(button("Remove", "shift-" + shift.item.id, function (node) {
             removeShift(shift.item, node);
           }, "Remove shift for " + name + ", " + showDateTime(shift.start)));
@@ -1072,13 +1179,16 @@ var CareApp = (function () {
     });
   }
 
+  var shiftStart = null;
+  var shiftEnd = null;
+
   function addShift(event) {
     event.preventDefault();
     var form = byId("shift-form");
     var name = byId("shift-name").value.trim();
     var day = parseDate(byId("shift-date").value);
-    var from = byId("shift-start").value;
-    var to = byId("shift-end").value;
+    var from = shiftStart.read();
+    var to = shiftEnd.read();
     if (!name || !day || !from || !to) {
       setStatus("shift-status", "Fill in the name, date, start and end.", true);
       return;
@@ -1096,12 +1206,18 @@ var CareApp = (function () {
       return;
     }
 
+    // The name at the top records who added the shift, so it is needed too.
+    if (!byId("caregiver-name").value.trim()) {
+      byId("caregiver-name").value = name;
+      saveName();
+    }
+
     var submit = form.querySelector("button[type=submit]");
     submit.disabled = true;
     setStatus("shift-status", "Saving…");
     var resource = {
       resourceType: "Schedule",
-      identifier: identifier("shift"),
+      identifier: owned("shift"),
       active: true,
       serviceType: [{ text: "Caregiver shift" }],
       actor: [patientReference(), { display: name }],
@@ -1122,6 +1238,7 @@ var CareApp = (function () {
   }
 
   function removeShift(shift, node) {
+    if (!isMine(shift)) { renderShifts(); return; }
     if (!confirm("Remove this shift for " + shiftName(shift) + "?")) return;
     node.disabled = true;
     save(Object.assign({}, shift, { active: false })).then(function () {
@@ -1160,9 +1277,11 @@ var CareApp = (function () {
         info.appendChild(el("span", "note-text", ((note.payload || [])[0] || {}).contentString || ""));
         info.appendChild(el("span", "result-date", author + (sent ? " · " + showDateTime(sent) : "")));
         row.appendChild(info);
-        row.appendChild(button("Remove", "note-" + note.id, function (node) {
-          removeNote(note, node);
-        }, "Remove note from " + author));
+        if (isMine(note)) {
+          row.appendChild(button("Remove", "note-" + note.id, function (node) {
+            removeNote(note, node);
+          }, "Remove your note"));
+        }
         list.appendChild(row);
       });
     });
@@ -1181,7 +1300,7 @@ var CareApp = (function () {
     setStatus("note-status", "Saving…");
     save({
       resourceType: "Communication",
-      identifier: identifier("note"),
+      identifier: owned("note"),
       status: "completed",
       subject: patientReference(),
       sent: new Date().toISOString(),
@@ -1199,6 +1318,7 @@ var CareApp = (function () {
   }
 
   function removeNote(note, node) {
+    if (!isMine(note)) { renderNotes(); return; }
     if (!confirm("Remove this note?")) return;
     node.disabled = true;
     save(Object.assign({}, note, { status: "entered-in-error" })).then(function () {
@@ -1246,6 +1366,13 @@ var CareApp = (function () {
     });
   }
 
+  // Remembers the name on this device and shows which entries belong to it.
+  function saveName() {
+    var name = byId("caregiver-name").value.trim();
+    try { localStorage.setItem("caregiver-name", name); } catch (error) {}
+    renderAll();
+  }
+
   function start(signedInClient) {
     client = signedInClient;
     patientId = client.patient.id;
@@ -1253,11 +1380,16 @@ var CareApp = (function () {
     var nameInput = byId("caregiver-name");
     try { nameInput.value = localStorage.getItem("caregiver-name") || ""; } catch (error) {}
     byId("shift-name").value = nameInput.value;
+    // Redraw while typing, not on leaving the box: a redraw at that moment
+    // would replace the button being pressed and the press would be lost.
+    nameInput.addEventListener("input", saveName);
     nameInput.addEventListener("change", function () {
-      var name = nameInput.value.trim();
-      try { localStorage.setItem("caregiver-name", name); } catch (error) {}
-      if (!byId("shift-name").value) byId("shift-name").value = name;
+      if (!byId("shift-name").value) byId("shift-name").value = nameInput.value.trim();
     });
+    shiftStart = timePicker("Start");
+    shiftEnd = timePicker("End");
+    byId("shift-times").appendChild(shiftStart.node);
+    byId("shift-times").appendChild(shiftEnd.node);
 
     byId("shift-date").value = dateKey(new Date());
     byId("shift-date").min = dateKey(new Date());

@@ -1,6 +1,6 @@
 # SMART Patient App
 
-A SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were given. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
+A SMART on FHIR app that helps caregivers look after an elderly patient. Medications, notes, and a shared schedule are in one place, so everyone can see whether this morning's medications were taken. It is a static site for GitHub Pages and signs in to the SMART Health IT R4 sandbox.
 
 > **Demo only.** Caregiver entries are saved on a public test server that anyone can read and that may be cleared. Do not enter real names or health information, and do not rely on this app for real care.
 
@@ -9,17 +9,24 @@ A SMART on FHIR app that helps caregivers look after an elderly patient. Medicat
 | Tab | What caregivers see and do |
 | --- | --- |
 | Patient | Name, gender, birth date, age, health conditions with clinical status, and recent results. Results show at most 2 decimal places. A health summary can be shared by QR code. |
-| Medications | Current medications, dose, and when to take them. Today's doses are marked Upcoming, Due now, Overdue, or Given. Caregivers can mark a dose given, undo it, and set reminder times. |
+| Medications | Current medications, dose, and when to take them. Today's doses are marked Upcoming, Due now, Overdue, or Taken. Caregivers can mark a dose as taken, undo it, and set reminder times. |
 | Schedule | Who is on duty now and next. Caregivers sign up for a date and hours, including overnight. |
 | Notes | Short notes shared between caregivers. |
 
 Caregivers see each other's entries when they sign in to **the same patient**. The page refreshes every minute, or when **Refresh** is pressed.
+
+### Removing entries
+
+Caregivers can only undo, remove, or change what they added themselves: doses, reminder times, shifts, and notes. Everyone signs in as the same patient, so the app recognizes a caregiver by the name entered at the top **and** the device. After switching devices or clearing browser data, earlier entries can no longer be removed. Entries made before this rule was added cannot be removed in the app, but older reminder times can still be changed.
+
+This is a rule in the app, not security. The public test server itself lets anyone edit its data.
 
 ### Medications and reminders
 
 - The list uses `MedicationStatement`. If the patient has no active ones, it uses active `MedicationRequest` prescriptions and labels them.
 - Doses are shown exactly as recorded and are never rounded.
 - If the record has no exact times, the app says so and does not remind anyone until a caregiver sets times.
+- Times are chosen in 10-minute steps. A time already in the record, such as 8:15, is kept.
 - A dose is Due now from 30 minutes before its time and Overdue 1 hour after it.
 - Before saving a scheduled dose, the app checks whether another caregiver already recorded it. Two people pressing the button at the same moment could still both save.
 - Dose times follow each device's own time zone, so caregivers should be in the same time zone.
@@ -36,7 +43,7 @@ Caregivers see each other's entries when they sign in to **the same patient**. T
 | Results | `Observation` | Read |
 | Medications | `MedicationStatement`, `MedicationRequest`, `Medication` | Read |
 | Caregiver shifts | `Schedule` (one per shift) | Read and write |
-| Doses given | `MedicationAdministration` | Read and write |
+| Doses taken | `MedicationAdministration` | Read and write |
 | Reminder times | `Task` | Read and write |
 | Notes | `Communication` | Read and write |
 
