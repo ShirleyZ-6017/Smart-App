@@ -8,6 +8,7 @@
 //   Dose taken     -> MedicationAdministration  (what was taken, when, who recorded it)
 //   Reminder times -> Task                      (times a caregiver chose)
 //   Note           -> Communication
+//   Signed in      -> Task                      (one per open sign-in, for the reset)
 var CareApp = (function () {
   var ID_SYSTEM = "urn:smart-caregiver-app:";
   var DAY_CODES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -17,6 +18,8 @@ var CareApp = (function () {
   var DUE_EARLY = 30 * MINUTE;   // "Due now" starts this long before the time
   var OVERDUE_AFTER = HOUR;      // and turns into "Overdue" this long after it
   var REFRESH_EVERY = MINUTE;
+  var SESSION_TOUCH = 5 * MINUTE;   // how often "still signed in" is saved
+  var SESSION_EXPIRES = HOUR;       // silent this long counts as signed out
   var PAGE_SIZE = 200;
 
   var client = null;
@@ -142,6 +145,18 @@ var CareApp = (function () {
 
   var memoryTags = {};   // keeps tags for this visit if storage is unavailable
 
+  var memorySessionTags = [];
+
+  // Tags used since this tab signed in, so signing out removes only this
+  // person's entries even if someone else uses another tab on the device.
+  function sessionTags() {
+    try {
+      return JSON.parse(sessionStorage.getItem("caregiver-session-tags")) || memorySessionTags;
+    } catch (error) {
+      return memorySessionTags;
+    }
+  }
+
   function isMine(resource) {
     var owner = ourId(resource, "owner");
     return !!owner && owner === ownerTag();
@@ -154,7 +169,13 @@ var CareApp = (function () {
   }
 
   function owned(kind, value) {
-    return identifier(kind, value).concat({ system: ID_SYSTEM + "owner", value: ownerTag(true) });
+    var tag = ownerTag(true);
+    var used = sessionTags();
+    if (used.indexOf(tag) < 0) {
+      memorySessionTags = used.concat(tag);
+      try { sessionStorage.setItem("caregiver-session-tags", JSON.stringify(memorySessionTags)); } catch (error) {}
+    }
+    return identifier(kind, value).concat({ system: ID_SYSTEM + "owner", value: tag });
   }
 
   function patientReference() { return { reference: "Patient/" + patientId }; }
@@ -229,8 +250,11 @@ var CareApp = (function () {
   }
 
   function save(resource) {
-    var request = resource.id ? client.update(resource) : client.create(resource);
-    return request.then(function (saved) {
+    // Being marked as signed in first protects this entry from someone else's
+    // sign-out clearing it.
+    return ensureSession().then(function () {
+      return resource.id ? client.update(resource) : client.create(resource);
+    }).then(function (saved) {
       if (!saved || !saved.id) throw new Error("The server did not confirm the save.");
       recentSaves[saved.resourceType + "/" + saved.id] = { resource: saved, at: Date.now() };
       return saved;
@@ -1347,6 +1371,7 @@ var CareApp = (function () {
   function refresh() {
     if (refreshing || clearing) return Promise.resolve();
     refreshing = true;
+    ensureSession().catch(function () {});   // tried again on the next refresh or save
     var loaders = {
       meds: loadMeds, doses: loadDoses, reminders: loadReminders,
       shifts: loadShifts, notes: loadNotes
@@ -1374,47 +1399,149 @@ var CareApp = (function () {
     renderAll();
   }
 
+  // ---------- Who is signed in ----------
+
+  var session = null;          // this sign-in's Task on the server
+  var sessionTouched = 0;
+  var sessionRequest = null;   // a save on its way, so two never overlap
+
+  function sessionKey() { return "caregiver-session:" + patientId; }
+
+  // Marks this tab as signed in to this patient. The id is kept for the tab,
+  // so reloading the page does not count as another person.
+  function touchSession() {
+    if (sessionRequest) return sessionRequest;
+    var known = session;
+    if (!known) {
+      try { known = JSON.parse(sessionStorage.getItem(sessionKey())); } catch (error) {}
+    }
+    var resource = Object.assign({
+      resourceType: "Task",
+      identifier: identifier("session"),
+      status: "in-progress",
+      intent: "plan",
+      code: { text: "Caregiver app sign-in" },
+      "for": patientReference()
+    }, known, { lastModified: new Date().toISOString() });
+
+    sessionRequest = (resource.id ? client.update(resource) : client.create(resource))
+      .then(function (saved) {
+        if (!saved || !saved.id) throw new Error("The server did not confirm the sign-in.");
+        session = saved;
+        sessionTouched = Date.now();
+        try { sessionStorage.setItem(sessionKey(), JSON.stringify(saved)); } catch (error) {}
+      });
+    var done = function () { sessionRequest = null; };
+    sessionRequest.then(done, done);
+    return sessionRequest;
+  }
+
+  function ensureSession() {
+    return session && Date.now() - sessionTouched < SESSION_TOUCH
+      ? Promise.resolve() : touchSession();
+  }
+
+  function othersSignedIn() {
+    var own = session && session.id;
+    var since = new Date(Date.now() - SESSION_EXPIRES).toISOString();
+    return search("Task?patient=" + encodeURIComponent(patientId) +
+      "&identifier=" + encodeURIComponent(ID_SYSTEM + "session|") +
+      "&_lastUpdated=" + encodeURIComponent("ge" + since) + "&_count=" + PAGE_SIZE)
+      .then(function (list) {
+        return list.some(function (item) {
+          return item.resourceType === "Task" && ourId(item, "session") && item.id !== own;
+        });
+      });
+  }
+
   // ---------- Reset on sign-out ----------
 
-  // Deletes everything this app saved for this patient, from every caregiver,
-  // so the next person starts blank. Only records carrying this app's own
-  // identifier are deleted; the patient's original records are left alone.
-  function clearEntries() {
-    if (!client) return Promise.resolve();
+  // Deletes what this person added. If nobody else is signed in to this
+  // patient, deletes everything this app saved, so the next person starts
+  // blank. Only records with this app's own identifiers are ever deleted; the
+  // patient's original records are left alone.
+  function signOut() {
+    if (!client) return Promise.resolve(forgetDevice(false));
     clearing = true;
-    return Promise.all([
-      clearType("MedicationAdministration", "patient=" + encodeURIComponent(patientId), "dose"),
-      clearType("Task", "patient=" + encodeURIComponent(patientId), "reminder"),
-      clearType("Communication", "patient=" + encodeURIComponent(patientId), "note"),
-      clearType("Schedule", "actor=" + encodeURIComponent("Patient/" + patientId), "shift")
-    ]).catch(function (error) {
+    var alone = false;
+    var mine = sessionTags().concat(ownerTag() || []);
+
+    return (sessionRequest || Promise.resolve()).catch(function () {}).then(function () {
+      // Leave first, then look: if two people sign out together, neither can
+      // assume the other will do the final clearing.
+      return session ? removeRecord("Task", session.id) : null;
+    }).then(othersSignedIn).then(function (others) {
+      alone = !others;
+      return Promise.all([
+        clearType("MedicationAdministration", "patient=" + encodeURIComponent(patientId), "dose"),
+        clearType("Task", "patient=" + encodeURIComponent(patientId), "reminder"),
+        clearType("Communication", "patient=" + encodeURIComponent(patientId), "note"),
+        clearType("Schedule", "actor=" + encodeURIComponent("Patient/" + patientId), "shift"),
+        alone ? clearType("Task", "patient=" + encodeURIComponent(patientId), "session") : null
+      ].filter(Boolean));
+    }).then(function () { forgetDevice(alone); }, function (error) {
+      // Still signed in, so say so again to protect these entries.
       clearing = false;
+      touchSession().catch(function () {});
       throw error;
+    });
+
+    function clearType(type, patientFilter, kind) {
+      return alone ? clearMatching(type, patientFilter, kind, null)
+        : mine.length ? clearMatching(type, patientFilter, kind, mine) : Promise.resolve();
+    }
+  }
+
+  // Clears this person's name and settings from the browser. Tags of other
+  // people using this device are kept unless everyone has signed out.
+  function forgetDevice(everyone) {
+    try {
+      var mine = sessionTags().concat(ownerTag() || []);
+      var tags = everyone ? {} : JSON.parse(localStorage.getItem("caregiver-tags")) || {};
+      Object.keys(tags).forEach(function (key) {
+        if (mine.indexOf(tags[key]) >= 0) delete tags[key];
+      });
+      if (Object.keys(tags).length) localStorage.setItem("caregiver-tags", JSON.stringify(tags));
+      else localStorage.removeItem("caregiver-tags");
+      localStorage.removeItem("caregiver-name");
+      localStorage.removeItem("caregiver-reminders");
+    } catch (error) {}
+  }
+
+  function removeRecord(type, id) {
+    return client["delete"](type + "/" + id).catch(function (error) {
+      // Already deleted, for example by another caregiver signing out.
+      if (!/\b(404|410)\b/.test(String(error && error.message))) throw error;
     });
   }
 
-  function clearType(type, patientFilter, kind) {
+  // Deletes this app's records of one kind; owners = null means everyone's.
+  function clearMatching(type, patientFilter, kind, owners) {
     var removed = {};
+    var tokens = owners
+      ? owners.map(function (tag) { return ID_SYSTEM + "owner|" + tag; }).join(",")
+      : ID_SYSTEM + kind + "|";
 
     function nextPage() {
-      return search(type + "?" + patientFilter + "&identifier=" +
-        encodeURIComponent(ID_SYSTEM + kind + "|") + "&_count=" + PAGE_SIZE).then(function (list) {
-        var ours = withRecentSaves(list, type).filter(function (item) {
-          return item.resourceType === type && ourId(item, kind) && !removed[item.id];
+      // The changing time keeps the server from answering with an old search.
+      var until = new Date(Date.now() + 24 * HOUR).toISOString();
+      return search(type + "?" + patientFilter + "&identifier=" + encodeURIComponent(tokens) +
+        "&_lastUpdated=" + encodeURIComponent("le" + until) + "&_count=" + PAGE_SIZE)
+        .then(function (list) {
+          var ours = withRecentSaves(list, type).filter(function (item) {
+            return item.resourceType === type && ourId(item, kind) && !removed[item.id] &&
+              (!owners || owners.indexOf(ourId(item, "owner")) >= 0);
+          });
+          if (!ours.length) return;
+          return removeAll(ours).then(nextPage);
         });
-        if (!ours.length) return;
-        return removeAll(ours).then(nextPage);
-      });
     }
 
     // Ten at a time, to go easy on the shared server.
     function removeAll(items) {
       if (!items.length) return Promise.resolve();
       return Promise.all(items.slice(0, 10).map(function (item) {
-        return client["delete"](type + "/" + item.id).catch(function (error) {
-          // Already deleted, for example by another caregiver signing out.
-          if (!/\b(404|410)\b/.test(String(error && error.message))) throw error;
-        }).then(function () {
+        return removeRecord(type, item.id).then(function () {
           removed[item.id] = true;
           delete recentSaves[type + "/" + item.id];
         });
@@ -1461,5 +1588,5 @@ var CareApp = (function () {
     return refresh();
   }
 
-  return { start: start, clearEntries: clearEntries };
+  return { start: start, signOut: signOut, forgetDevice: forgetDevice };
 })();

@@ -23,9 +23,14 @@ This is a rule in the app, not security. The public test server itself lets anyo
 
 ### Reset on sign-out
 
-This is a demo on a public server, so **Sign out and reset** gives the next person a blank start. After a confirmation, it deletes all doses, reminder times, shifts, and notes added in this app for that patient, **including those from other caregivers**, and clears the name and settings on that device. The patient's original records are not touched.
+This is a demo on a public server, so entries are deleted when people sign out:
 
-Closing the tab does not reset anything; only signing out does. The public server may keep old versions of deleted records. Events already added to a calendar stay there.
+- **Others are still signed in to the same patient:** only the entries of the person signing out are deleted.
+- **No one else is signed in:** everything added in this app for that patient is deleted, so the next person starts blank.
+
+The patient's original records are never touched. Signing out also clears that person's name and settings from the device.
+
+Closing the tab is not signing out. The app cannot see that the person left, so it counts them as signed in until it has not heard from them for 1 hour. Their entries stay until the next time the last person signs out. A phone that is locked or in another app for over an hour also counts as signed out. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
 
 ### Medications and reminders
 
@@ -50,10 +55,10 @@ Closing the tab does not reset anything; only signing out does. The public serve
 | Medications | `MedicationStatement`, `MedicationRequest`, `Medication` | Read |
 | Caregiver shifts | `Schedule` (one per shift) | Read and write |
 | Doses taken | `MedicationAdministration` | Read and write |
-| Reminder times | `Task` | Read and write |
+| Reminder times, and who is signed in | `Task` | Read and write |
 | Notes | `Communication` | Read and write |
 
-Removing a single entry marks it inactive or entered in error. Signing out deletes all of them.
+Removing a single entry marks it inactive or entered in error. Signing out deletes them.
 
 ## Files
 
