@@ -24,9 +24,12 @@ var CareApp = (function () {
   var REFRESH_EVERY = MINUTE;
   var SESSION_TOUCH = 5 * MINUTE;   // how often "still signed in" is saved
   // Demo entries older than this are deleted at sign-in.
-  var KEEP_ENTRIES = 24 * HOUR;      // doses, notes, sign-ins; shifts after they end
+  var KEEP_ENTRIES = 24 * HOUR;      // notes, sign-ins; shifts after they end
+  // Doses are kept longer: one recorded early in the day for a late evening
+  // slot must still be there while that slot is listed the next morning.
+  var KEEP_DOSES = 48 * HOUR;
   var KEEP_REMINDERS = 7 * 24 * HOUR; // reminder times, after their last update
-  var RECENT_DOSES = KEEP_ENTRIES;   // what "the last 24 hours" means for doses
+  var RECENT_DOSES = 24 * HOUR;      // what "the last 24 hours" means for doses
   var SIGN_IN_WAIT = 10 * 1000;     // longest sign-in waits for that cleanup
   var SIGN_OUT_WAIT = 5 * 1000;     // longest "End my shift" waits for the server
   var PAGE_SIZE = 200;
@@ -350,12 +353,12 @@ var CareApp = (function () {
   }
 
   function loadDoses() {
-    // Reaches back further than the 24 hours shown. "Given earlier" can record
-    // a time up to 24 hours before a scheduled dose's own day ends, and losing
-    // that record would make a dose that was given look overdue again.
+    // Reaches back further than the 24 hours shown, to cover every dose that is
+    // kept. "Given earlier" can add another 24 hours. Losing a record here
+    // would make a dose that was given look overdue again.
     // The exact time also differs on each call, so the server cannot answer
     // with an old search.
-    var since = new Date(Date.now() - 2 * RECENT_DOSES - HOUR);
+    var since = new Date(Date.now() - KEEP_DOSES - EARLIEST_GIVEN);
     return search("MedicationAdministration?patient=" + encodeURIComponent(patientId)
       + "&effective-time=" + encodeURIComponent("ge" + since.toISOString()) + "&_sort=-effective-time&_count=" + PAGE_SIZE)
       .then(function (list) {
@@ -1125,7 +1128,7 @@ var CareApp = (function () {
         ? "Last recorded dose: " + showDateTime(doseTime(last)) + ", recorded by " + doseRecorder(last) + "."
         : "No doses recorded in the last 24 hours."));
       if (!last) facts.appendChild(el("p", "muted",
-        "This demo deletes older doses, so they are not shown here."));
+        "Older doses are not shown here."));
 
       var now = new Date();
       var waiting = onlySlot ? [onlySlot] : openSlots(med);
@@ -1961,12 +1964,13 @@ var CareApp = (function () {
   }
 
   // Runs after someone picks their name and before any data loads. Deletes this
-  // app's doses, notes, and sign-ins last updated over 24 hours ago, reminder
-  // times last updated over 7 days ago, and shifts that ended over 24 hours ago. Problems are ignored: sign-in goes on, and the next one retries.
+  // app's notes and sign-ins last updated over 24 hours ago, doses over 48 hours
+  // ago, reminder times over 7 days ago, and shifts that ended over 24 hours ago. Problems are ignored: sign-in goes on, and the next one retries.
   function cleanUp(signedInClient) {
     client = signedInClient;
     patientId = client.patient.id;
     var cutoff = new Date(Date.now() - KEEP_ENTRIES);
+    var doseCutoff = new Date(Date.now() - KEEP_DOSES);
     var reminderCutoff = new Date(Date.now() - KEEP_REMINDERS);
     function before(date) { return encodeURIComponent("lt" + date.toISOString()); }
 
@@ -1984,7 +1988,7 @@ var CareApp = (function () {
 
     // One kind failing does not stop the others.
     return atMost(SIGN_IN_WAIT, Promise.all([
-      clearRecords("dose", "&_lastUpdated=" + before(cutoff), updatedBefore(cutoff)),
+      clearRecords("dose", "&_lastUpdated=" + before(doseCutoff), updatedBefore(doseCutoff)),
       clearRecords("note", "&_lastUpdated=" + before(cutoff), updatedBefore(cutoff)),
       clearRecords("reminder", "&_lastUpdated=" + before(reminderCutoff), updatedBefore(reminderCutoff)),
       clearRecords("session", "&_lastUpdated=" + before(cutoff), updatedBefore(cutoff)),

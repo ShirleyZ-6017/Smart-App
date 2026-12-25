@@ -37,9 +37,9 @@ This is a rule in the app, not security. The public test server itself lets anyo
 
 - **End my shift** signs out and keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
 - **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, removes all names from the "Who are you?" list on that device, and signs out. Lists on other devices are not changed. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
-- **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes doses, notes, and sign-in records last updated over 24 hours ago, shifts that ended over 24 hours ago, and reminder times last updated over 7 days ago. If it fails, sign-in continues.
+- **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes notes and sign-in records last updated over 24 hours ago, doses last updated over 48 hours ago, shifts that ended over 24 hours ago, and reminder times last updated over 7 days ago. If it fails, sign-in continues.
 
-Because of the cleanup, dose history covers the last 24 hours, and reminder times must be set again after 7 days without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
+The app shows the last 24 hours of doses. It keeps them for 48 hours so a dose recorded early for an evening slot still counts the next morning. Because of the cleanup, reminder times must be set again after 7 days without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
 
 ### Medications and reminders
 
