@@ -37,9 +37,9 @@ This is a rule in the app, not security. The public test server itself lets anyo
 
 - **End my shift** signs out and keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
 - **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, removes all names from the "Who are you?" list on that device, and signs out. Lists on other devices are not changed. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
-- **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes doses, notes, reminder times, and sign-in records last updated over 24 hours ago, and shifts that ended over 24 hours ago. If it fails, sign-in continues.
+- **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes notes and sign-in records last updated over 24 hours ago, doses last updated over 48 hours ago, shifts that ended over 24 hours ago, and reminder times last updated over 7 days ago. If it fails, sign-in continues.
 
-Because of the cleanup, dose history usually covers about a day, and reminder times must be set again after 24 hours without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
+The app shows the last 24 hours of doses. It keeps them for 48 hours so a dose recorded early for an evening slot still counts the next morning. Because of the cleanup, reminder times must be set again after 7 days without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
 
 ### Medications and reminders
 
@@ -48,7 +48,7 @@ Because of the cleanup, dose history usually covers about a day, and reminder ti
 - If the record has no exact times, the app says so and does not remind anyone until a caregiver sets times.
 - Times are chosen in 10-minute steps. A time already in the record, such as 8:15, is kept.
 - A dose is Due now from 30 minutes before its time and Overdue 1 hour after it.
-- **Record a dose now** always asks first. It shows the last recorded dose of that medication with its time and caregiver, or says that none was recorded in the last 7 days. If a scheduled dose is due or overdue, the caregiver chooses whether this counts as that dose or is an extra one. The app does not say whether another dose is safe.
+- **Record a dose now** always asks first. It shows the last recorded dose of that medication with its time and caregiver, or says that none was recorded in the last 24 hours. If a scheduled dose is due or overdue, the caregiver chooses whether this counts as that dose or is an extra one. The app does not say whether another dose is safe.
 - **Mark as taken** records the current time in one tap. **Given earlier**, beside it and in **Record a dose now**, records the date and exact time a dose was really given. Future times and times more than 24 hours ago are rejected. The time is saved in `effectiveDateTime`.
 - **Skip** is offered on doses that are due or overdue and needs a reason: Refused, Asleep, Unwell, Not available, or Other with text. It is saved as a `MedicationAdministration` with status `not-done` and the reason in `statusReason`. A skipped dose is counted separately, stops reminders, and is never shown as given. Only the caregiver who skipped it can undo it. If someone already recorded that dose, nothing is saved and the app shows who did.
 - Doses are reloaded from the server before anything is saved. If that fails, nothing is saved and the app says why.
