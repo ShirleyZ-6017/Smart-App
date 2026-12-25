@@ -175,6 +175,8 @@
     .row-actions { display: grid; flex: none; gap: 0.4rem; }
     .stack-buttons { display: grid; gap: 0.6rem; margin-top: 1rem; }
 
+    .on-now { margin: 1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
     #google-links li { margin: 0.4rem 0; }
 
     label { display: block; font-weight: 600; }
@@ -331,7 +333,7 @@
     <section id="record" hidden aria-label="Patient record">
       <p class="demo-notice">
         <strong>Demo only.</strong> What you enter is saved on a public test server
-        that anyone can read. Signing out deletes what you added. Do not enter real names or health details.
+        that anyone can read. Entries are deleted after about a day. Do not enter real names or health details.
       </p>
 
       <p>You are <strong id="person-name"></strong>.
@@ -345,14 +347,16 @@
         <button id="dismiss-reminder" class="small" type="button">Dismiss</button>
       </div>
 
+      <p id="on-now" class="on-now" role="status"></p>
+
       <div role="tablist" aria-label="Sections">
-        <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="true">Patient</button>
-        <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="false" tabindex="-1">Medications</button>
+        <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="true">Medications</button>
+        <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="false" tabindex="-1">Patient</button>
         <button type="button" role="tab" id="tab-schedule" aria-controls="panel-schedule" aria-selected="false" tabindex="-1">Schedule</button>
         <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="false" tabindex="-1">Notes</button>
       </div>
 
-      <div id="panel-patient" role="tabpanel" aria-labelledby="tab-patient">
+      <div id="panel-patient" role="tabpanel" aria-labelledby="tab-patient" hidden>
       <section class="panel" aria-labelledby="patient-heading">
         <h2 id="patient-heading">Patient information</h2>
         <dl class="identity-grid">
@@ -429,7 +433,7 @@
 
       </div>
 
-      <div id="panel-meds" role="tabpanel" aria-labelledby="tab-meds" hidden>
+      <div id="panel-meds" role="tabpanel" aria-labelledby="tab-meds">
         <p id="med-status" role="status" aria-live="polite"></p>
 
         <section class="panel" aria-labelledby="doses-heading">
@@ -475,7 +479,6 @@
       <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden>
         <section class="panel" aria-labelledby="shifts-heading">
           <h2 id="shifts-heading">Who is caring for the patient</h2>
-          <p id="on-now"></p>
           <ul id="shift-list" class="care-list"></ul>
         </section>
 
@@ -509,9 +512,16 @@
         </section>
       </div>
 
-      <p><a href="./" id="sign-out">Sign out and delete my entries</a></p>
-      <p id="sign-out-status" class="muted" role="status" aria-live="polite"></p>
-      <button id="sign-out-anyway" class="small" type="button" hidden>Sign out without deleting</button>
+      <section class="panel" aria-labelledby="leave-heading">
+        <h2 id="leave-heading">Finished?</h2>
+        <p>Ending your shift signs you out and keeps everyone's entries. Come back on this
+          device and pick your name to change yours.</p>
+        <div class="actions">
+          <button id="end-shift" type="button">End my shift</button>
+          <button id="reset-demo" class="small" type="button">Reset demo</button>
+        </div>
+        <p id="leave-status" role="status" aria-live="polite"></p>
+      </section>
     </section>
 
     <dialog id="dose-dialog" aria-labelledby="dose-dialog-heading" aria-describedby="dose-dialog-facts">
@@ -552,8 +562,11 @@
         // Nothing about the patient is requested until someone says who they are.
         document.getElementById("signed-out").hidden = true;
         document.getElementById("loading").hidden = true;
-        return CareApp.choosePerson(cameBackFromAuth).then(function () {
+        return CareApp.choosePerson(cameBackFromAuth).then(function (justChosen) {
           document.getElementById("loading").hidden = false;
+          // Old demo entries go before anything loads. This never fails.
+          return justChosen ? CareApp.cleanUp(client) : null;
+        }).then(function () {
           return loadPatientRecord(client);
         });
       })
@@ -568,35 +581,31 @@
         }
       });
 
-    // Signing out deletes what this person added. The last person to sign out
-    // clears everything, so the next person starts blank.
-    var signingOut = false;
+    // "End my shift" signs out and keeps all entries.
+    document.getElementById("end-shift").addEventListener("click", function () {
+      setLeaving(true, "Signing out…");
+      CareApp.endShift().then(leave, leave);
+    });
 
-    document.getElementById("sign-out").addEventListener("click", function (event) {
-      event.preventDefault();
-      if (signingOut) return;
+    // "Reset demo" deletes every caregiver's entries, then signs out.
+    document.getElementById("reset-demo").addEventListener("click", function () {
       if (!confirm(
-        "Sign out? This deletes the doses, reminder times, shifts, and notes you added. " +
-        "Entries from others who are still signed in are kept. If no one else is " +
-        "signed in, everything added in this app for this patient is deleted."
+        "Reset the demo? This clears EVERY caregiver's entries for this patient: all doses, " +
+        "reminder times, shifts, and notes, not just yours. It cannot be undone."
       )) return;
 
-      signingOut = true;
-      var status = document.getElementById("sign-out-status");
-      status.textContent = "Deleting your entries and signing out…";
-
-      CareApp.signOut().then(leave, function () {
-        signingOut = false;
-        status.textContent = "Some entries could not be deleted, so you are still signed in. " +
-          "Check your connection and try again.";
-        document.getElementById("sign-out-anyway").hidden = false;
+      setLeaving(true, "Deleting every caregiver's entries…");
+      CareApp.resetDemo().then(leave, function () {
+        setLeaving(false, "Some entries could not be deleted, so you are still signed in. " +
+          "Check your connection and try Reset demo again, or end your shift.");
       });
     });
 
-    document.getElementById("sign-out-anyway").addEventListener("click", function () {
-      CareApp.forgetDevice();
-      leave();
-    });
+    function setLeaving(busy, message) {
+      document.getElementById("end-shift").disabled = busy;
+      document.getElementById("reset-demo").disabled = busy;
+      document.getElementById("leave-status").textContent = message;
+    }
 
     function leave() {
       sessionStorage.clear();
