@@ -19,6 +19,7 @@ var CareApp = (function () {
   var HOUR = 60 * MINUTE;
   var DUE_EARLY = 30 * MINUTE;   // "Due now" starts this long before the time
   var OVERDUE_AFTER = HOUR;      // and turns into "Overdue" this long after it
+  var EARLIEST_GIVEN = 24 * HOUR; // how far back "Given earlier" may go
   var REFRESH_EVERY = MINUTE;
   var SESSION_TOUCH = 5 * MINUTE;   // how often "still signed in" is saved
   var SESSION_EXPIRES = HOUR;       // silent this long counts as signed out
@@ -589,6 +590,17 @@ var CareApp = (function () {
       (dose.effectivePeriod && dose.effectivePeriod.start));
   }
 
+  // "at 8:05 AM", with the day added when it was not today.
+  function takenWhen(dose) {
+    var at = doseTime(dose);
+    return dateKey(at) === dateKey(new Date()) ? "at " + showTime(at) : showDateTime(at);
+  }
+
+  function alreadyTaken(med, dose) {
+    return med.name + " was already taken " + takenWhen(dose) + ", recorded by " +
+      doseRecorder(dose) + ". Do not give it again.";
+  }
+
   function doseRecorder(dose) {
     var actor = ((dose.performer || [])[0] || {}).actor || {};
     return actor.display || "name not recorded";
@@ -648,13 +660,18 @@ var CareApp = (function () {
       var yesterday = dateKey(slot.at) !== dateKey(now) ? "Yesterday " : "";
       info.appendChild(el("strong", "", " " + yesterday + showTime(slot.at) + " · " + slot.med.name));
       info.appendChild(el("span", "result-date", slot.dose
-        ? "Taken at " + showTime(doseTime(slot.dose)) + " · recorded by " + doseRecorder(slot.dose)
+        ? "Taken " + takenWhen(slot.dose) + " · recorded by " + doseRecorder(slot.dose)
         : "Dose: " + doseText(slot.med)));
       row.appendChild(info);
       if (!slot.dose) {
-        row.appendChild(button("Mark as taken", "take-" + slot.id, function (node) {
+        var actions = el("div", "row-actions");
+        actions.appendChild(button("Mark as taken", "take-" + slot.id, function (node) {
           recordDose(slot.med, slot, node);
         }, "Mark as taken: " + slot.med.name + ", " + showTime(slot.at)));
+        actions.appendChild(button("Given earlier", "earlier-" + slot.id, function () {
+          openDoseDialog(slot.med, slot);
+        }, "Given earlier: " + slot.med.name + ", " + showTime(slot.at)));
+        row.appendChild(actions);
       }
       list.appendChild(row);
     });
@@ -770,18 +787,17 @@ var CareApp = (function () {
     });
   }
 
-  // The one way a dose is saved, for "Mark as taken" and "Record a dose now".
+  // The one way a dose is saved, whichever button was used.
   // slot is the scheduled dose it counts as, or null for any other dose.
+  // givenAt is when it was really given, or null for now.
   // changed() is asked after the reload; true means the person confirmed
   // against information that is now out of date, so nothing is saved.
   // Resolves to { saved, duplicate, changed, message }.
-  function saveDose(med, slot, changed) {
+  function saveDose(med, slot, givenAt, changed) {
     return checkDoses().then(function () {
       var existing = slot && doseForSlot(slot.id);
       if (existing) {
-        return { duplicate: true, message: med.name + " was already taken at " +
-          showTime(doseTime(existing)) + ", recorded by " + doseRecorder(existing) +
-          ". Do not give it again." };
+        return { duplicate: true, message: alreadyTaken(med, existing) };
       }
       if (changed && changed()) return { changed: true };
 
@@ -790,7 +806,7 @@ var CareApp = (function () {
         identifier: owned("dose", slot ? slot.id : null),
         status: "completed",
         subject: patientReference(),
-        effectiveDateTime: new Date().toISOString(),
+        effectiveDateTime: (givenAt || new Date()).toISOString(),
         performer: [{ actor: { display: person.name } }]
       };
       if (med.concept) {
@@ -805,7 +821,8 @@ var CareApp = (function () {
 
       return save(resource).then(function (saved) {
         data.doses.push(saved);
-        return { saved: true, message: med.name + " recorded as taken." };
+        return { saved: true, message: med.name + " recorded as taken" +
+          (givenAt ? " " + takenWhen(saved) : "") + "." };
       });
     });
   }
@@ -814,7 +831,7 @@ var CareApp = (function () {
   function recordDose(med, slot, node) {
     node.disabled = true;
     setStatus("med-status", "Saving…");
-    saveDose(med, slot).then(function (result) {
+    saveDose(med, slot, null).then(function (result) {
       setStatus("med-status", result.message, !result.saved);
     }).catch(function (error) {
       setStatus("med-status", "The dose was not saved. " + errorText(error), true);
@@ -824,7 +841,27 @@ var CareApp = (function () {
     });
   }
 
-  // ---------- "Record a dose now" ----------
+  // ---------- "Record a dose now" and "Given earlier" ----------
+
+  // Reads the date and time boxes. Returns { at } or { error }.
+  function readGivenTime() {
+    var day = parseDate(byId("dose-date").value);
+    var time = byId("dose-time").value;
+    if (!day || !time) return { error: "Enter the date and time it was given." };
+    var at = atTime(day, time);
+    // When clocks move forward, an hour is skipped and the time would shift.
+    if (pad(at.getHours()) + ":" + pad(at.getMinutes()) !== time.slice(0, 5)) {
+      return { error: "That time did not exist on that day because the clocks changed." };
+    }
+    var ago = Date.now() - at.getTime();
+    if (ago < 0) return { error: "That time is in the future. Enter when it was really given." };
+    if (ago > EARLIEST_GIVEN) return { error: "That is more than 24 hours ago. Only the last 24 hours can be recorded." };
+    return { at: at };
+  }
+
+  function showGivenFields() {
+    byId("dose-when-fields").hidden = !byId("dose-earlier").checked;
+  }
 
   // Recorded doses of this medication, newest first. Doses recorded by another
   // app may not point to this record, so the same name also counts.
@@ -858,23 +895,36 @@ var CareApp = (function () {
   // Always asks before saving: shows the last recorded dose, and if a scheduled
   // dose is waiting, asks whether this is that dose or an extra one. It gives
   // facts only; the app does not judge whether another dose is safe.
-  function openDoseDialog(med) {
+  // With onlySlot ("Given earlier" on a scheduled dose), it asks just for the
+  // time and records that scheduled dose.
+  function openDoseDialog(med, onlySlot) {
     var dialog = byId("dose-dialog");
     if (dialog.open) return;
     var saving = false;
     byId("dose-dialog-heading").textContent = "Record a dose of " + med.name + "?";
     show("Checking recent doses…");
 
+    var today = new Date();
+    var yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    byId("dose-earlier").checked = !!onlySlot;
+    byId("dose-now").checked = !onlySlot;
+    byId("dose-when-options").hidden = !!onlySlot;
+    byId("dose-date").min = dateKey(yesterday);
+    byId("dose-date").max = dateKey(today);
+    byId("dose-date").value = dateKey(onlySlot && onlySlot.at < today ? onlySlot.at : today);
+    byId("dose-time").value = "";   // never guessed, so nobody confirms a wrong time
+    showGivenFields();
+
     dialog.oncancel = function (event) { if (saving) event.preventDefault(); };
     dialog.onclose = function () {
       renderMeds();
-      var opener = byId("extra-" + med.key);
+      var opener = byId(onlySlot ? "earlier-" + onlySlot.id : "extra-" + med.key);
       if (opener) opener.focus();
     };
     dialog.showModal();
 
     // Reminder times decide which scheduled doses are waiting.
-    Promise.all([checkDoses(), loadReminders().then(function (reminders) {
+    Promise.all([checkDoses(), onlySlot ? null : loadReminders().then(function (reminders) {
       data.reminders = reminders;
       data.ok.reminders = true;
     }, function (error) {
@@ -887,6 +937,7 @@ var CareApp = (function () {
     function show(message, isError) {
       setStatus("dose-dialog-message", message, isError);
       byId("dose-dialog-facts").textContent = "";
+      byId("dose-when").hidden = true;
       choices([]);
     }
 
@@ -912,6 +963,8 @@ var CareApp = (function () {
 
     function ask(notice) {
       saving = false;
+      var taken = onlySlot && doseForSlot(onlySlot.id);
+      if (taken) { show(alreadyTaken(med, taken), true); return; }
       setStatus("dose-dialog-message", notice, !!notice);
       var facts = byId("dose-dialog-facts");
       facts.textContent = "";
@@ -921,25 +974,39 @@ var CareApp = (function () {
         : "No doses recorded in the last 7 days."));
 
       var now = new Date();
-      var waiting = openSlots(med);
-      waiting.forEach(function (slot) {
+      var waiting = onlySlot ? [onlySlot] : openSlots(med);
+      openSlots(med).filter(function (slot) {
+        return !onlySlot || slot.id === onlySlot.id;
+      }).forEach(function (slot) {
         facts.appendChild(el("p", "", "The " + slotName(slot, now) + " dose is " +
           (slotState(slot, now) === "due" ? "due now" : "overdue") + "."));
       });
 
       var based = doseFacts(med);
-      choices(waiting.map(function (slot) {
+      var list = waiting.map(function (slot) {
         return { text: "Count as the " + slotName(slot, now) + " dose", pick: function () { submit(slot, based); } };
-      }).concat({
-        text: waiting.length ? "Record as an extra dose" : "Record this dose",
-        pick: function () { submit(null, based); }
-      }));
+      });
+      if (!onlySlot) {
+        list.push({
+          text: waiting.length ? "Record as an extra dose" : "Record this dose",
+          pick: function () { submit(null, based); }
+        });
+      }
+      byId("dose-when").hidden = false;
+      choices(list);
+      if (onlySlot && dialog.open) byId("dose-time").focus();
     }
 
     function submit(slot, based) {
+      var given = byId("dose-earlier").checked ? readGivenTime() : { at: null };
+      if (given.error) {
+        setStatus("dose-dialog-message", given.error, true);
+        byId("dose-time").focus();
+        return;
+      }
       saving = true;
       show("Saving…");
-      saveDose(med, slot, function () { return doseFacts(med) !== based; }).then(function (result) {
+      saveDose(med, slot, given.at, function () { return doseFacts(med) !== based; }).then(function (result) {
         saving = false;
         if (result.changed) {
           ask("Nothing was saved, because the dose information just changed. Check it and choose again.");
@@ -1752,6 +1819,8 @@ var CareApp = (function () {
     byId("download-calendar").addEventListener("click", downloadCalendar);
     byId("google-calendar").addEventListener("click", toggleGoogle);
     byId("toggle-reminders").addEventListener("click", toggleReminders);
+    byId("dose-now").addEventListener("change", showGivenFields);
+    byId("dose-earlier").addEventListener("change", showGivenFields);
     byId("dismiss-reminder").addEventListener("click", dismissReminder);
 
     loadReminderChoice();

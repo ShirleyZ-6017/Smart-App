@@ -171,6 +171,8 @@
     }
 
     dialog::backdrop { background: rgb(16 24 40 / 55%); }
+    #dose-when { margin: 0; border: 1px solid #d8e0e8; border-radius: 0.4rem; }
+    .row-actions { display: grid; flex: none; gap: 0.4rem; }
     .stack-buttons { display: grid; gap: 0.6rem; margin-top: 1rem; }
 
     #google-links li { margin: 0.4rem 0; }
@@ -516,6 +518,17 @@
       <h2 id="dose-dialog-heading"></h2>
       <p id="dose-dialog-message" role="status" aria-live="polite"></p>
       <div id="dose-dialog-facts"></div>
+      <fieldset id="dose-when" hidden>
+        <legend>When was it given?</legend>
+        <div id="dose-when-options">
+          <label class="check"><input type="radio" name="dose-when" id="dose-now" checked> Now</label>
+          <label class="check"><input type="radio" name="dose-when" id="dose-earlier"> Given earlier</label>
+        </div>
+        <div id="dose-when-fields" class="field-row" hidden>
+          <label>Date<br><input type="date" id="dose-date"></label>
+          <label>Exact time<br><input type="time" id="dose-time" step="60"></label>
+        </div>
+      </fieldset>
       <div id="dose-dialog-choices" class="stack-buttons"></div>
     </dialog>
   </main>
