@@ -292,6 +292,7 @@ var CareApp = (function () {
   }
 
   function errorText(error) {
+    if (error && error.explanation) return error.explanation;
     var message = (error && error.message) || String(error);
     if (/\b(401|403)\b|unauthorized|forbidden/i.test(message)) {
       return "The server did not allow it. Sign out, sign in again, and retry.";
@@ -344,13 +345,19 @@ var CareApp = (function () {
   }
 
   function loadDoses() {
+    // An exact time covers the full 7 days in every time zone. It also differs
+    // on each call, so the server cannot answer with an old search.
     var since = new Date();
     since.setDate(since.getDate() - 7);
     return search("MedicationAdministration?patient=" + encodeURIComponent(patientId)
-      + "&effective-time=ge" + dateKey(since) + "&_sort=-effective-time&_count=" + PAGE_SIZE)
+      + "&effective-time=" + encodeURIComponent("ge" + since.toISOString()) + "&_sort=-effective-time&_count=" + PAGE_SIZE)
       .then(function (list) {
         // A cut-off list could hide a recorded dose and lead to a double dose.
-        if (list.incomplete) throw new Error("Too many dose records to check safely.");
+        if (list.incomplete) {
+          var error = new Error("Too many dose records");
+          error.explanation = "There are more dose records than the app can check.";
+          throw error;
+        }
         return withRecentSaves(list, "MedicationAdministration").filter(function (item) {
           return item.resourceType === "MedicationAdministration" && item.status === "completed";
         });
@@ -706,8 +713,8 @@ var CareApp = (function () {
       } else {
         card.appendChild(el("p", "result-date", "Only " + times.setBy + " can change these times."));
       }
-      actions.appendChild(button("Record a dose now", "extra-" + med.key, function (node) {
-        recordDose(med, null, node);
+      actions.appendChild(button("Record a dose now", "extra-" + med.key, function () {
+        openDoseDialog(med);
       }, "Record a dose of " + med.name + " taken now"));
       card.appendChild(actions);
       list.appendChild(card);
@@ -749,21 +756,34 @@ var CareApp = (function () {
     });
   }
 
-  // Saves a dose as taken now. For a scheduled dose it first checks whether
-  // another caregiver has already recorded it.
-  function recordDose(med, slot, node) {
-    node.disabled = true;
-    setStatus("med-status", "Saving…");
-
-    loadDoses().then(function (doses) {
+  // Reloads recorded doses. Nothing may be saved if this fails, because the
+  // dose could already have been given.
+  function checkDoses() {
+    return loadDoses().then(function (doses) {
       data.doses = doses;
       data.ok.doses = true;
+    }, function (error) {
+      var failure = new Error("Dose check failed");
+      failure.explanation = "Recent doses could not be checked, so it is not known " +
+        "whether this one was already given. " + errorText(error);
+      throw failure;
+    });
+  }
+
+  // The one way a dose is saved, for "Mark as taken" and "Record a dose now".
+  // slot is the scheduled dose it counts as, or null for any other dose.
+  // changed() is asked after the reload; true means the person confirmed
+  // against information that is now out of date, so nothing is saved.
+  // Resolves to { saved, duplicate, changed, message }.
+  function saveDose(med, slot, changed) {
+    return checkDoses().then(function () {
       var existing = slot && doseForSlot(slot.id);
       if (existing) {
-        setStatus("med-status", med.name + " was already taken at " + showTime(doseTime(existing)) +
-          ", recorded by " + doseRecorder(existing) + ". Do not give it again.", true);
-        return;
+        return { duplicate: true, message: med.name + " was already taken at " +
+          showTime(doseTime(existing)) + ", recorded by " + doseRecorder(existing) +
+          ". Do not give it again." };
       }
+      if (changed && changed()) return { changed: true };
 
       var resource = {
         resourceType: "MedicationAdministration",
@@ -785,14 +805,156 @@ var CareApp = (function () {
 
       return save(resource).then(function (saved) {
         data.doses.push(saved);
-        setStatus("med-status", med.name + " recorded as taken.");
+        return { saved: true, message: med.name + " recorded as taken." };
       });
+    });
+  }
+
+  // "Mark as taken" on a scheduled dose.
+  function recordDose(med, slot, node) {
+    node.disabled = true;
+    setStatus("med-status", "Saving…");
+    saveDose(med, slot).then(function (result) {
+      setStatus("med-status", result.message, !result.saved);
     }).catch(function (error) {
       setStatus("med-status", "The dose was not saved. " + errorText(error), true);
     }).then(function () {
       node.disabled = false;
       renderMeds();
     });
+  }
+
+  // ---------- "Record a dose now" ----------
+
+  // Recorded doses of this medication, newest first. Doses recorded by another
+  // app may not point to this record, so the same name also counts.
+  function dosesOf(med) {
+    var name = med.name.trim().toLowerCase();
+    return data.doses.filter(function (dose) {
+      if (!doseTime(dose)) return false;
+      var links = (dose.supportingInformation || []).concat(dose.request || []);
+      var link = dose.medicationReference || {};
+      return links.some(function (item) { return item.reference === med.key; }) ||
+        (!!link.reference && !!med.reference && link.reference === med.reference.reference) ||
+        (codeText(dose.medicationCodeableConcept) || link.display || "").trim().toLowerCase() === name;
+    }).sort(function (a, b) { return doseTime(b) - doseTime(a); });
+  }
+
+  // Scheduled doses of this medication that are due or overdue and not taken.
+  function openSlots(med) {
+    var now = new Date();
+    return doseSlots(now).filter(function (slot) {
+      var state = slotState(slot, now);
+      return slot.med.key === med.key && (state === "due" || state === "overdue");
+    });
+  }
+
+  // Everything the confirmation is based on, to notice if it changes.
+  function doseFacts(med) {
+    return dosesOf(med).map(function (dose) { return dose.id; })
+      .concat(openSlots(med).map(function (slot) { return slot.id; })).join(" ");
+  }
+
+  // Always asks before saving: shows the last recorded dose, and if a scheduled
+  // dose is waiting, asks whether this is that dose or an extra one. It gives
+  // facts only; the app does not judge whether another dose is safe.
+  function openDoseDialog(med) {
+    var dialog = byId("dose-dialog");
+    if (dialog.open) return;
+    var saving = false;
+    byId("dose-dialog-heading").textContent = "Record a dose of " + med.name + "?";
+    show("Checking recent doses…");
+
+    dialog.oncancel = function (event) { if (saving) event.preventDefault(); };
+    dialog.onclose = function () {
+      renderMeds();
+      var opener = byId("extra-" + med.key);
+      if (opener) opener.focus();
+    };
+    dialog.showModal();
+
+    // Reminder times decide which scheduled doses are waiting.
+    Promise.all([checkDoses(), loadReminders().then(function (reminders) {
+      data.reminders = reminders;
+      data.ok.reminders = true;
+    }, function (error) {
+      var failure = new Error("Reminder check failed");
+      failure.explanation = "Reminder times could not be checked, so it is not known " +
+        "whether a scheduled dose is due. " + errorText(error);
+      throw failure;
+    })]).then(function () { ask(""); }, fail);
+
+    function show(message, isError) {
+      setStatus("dose-dialog-message", message, isError);
+      byId("dose-dialog-facts").textContent = "";
+      choices([]);
+    }
+
+    function fail(error) {
+      saving = false;
+      show("The dose was not saved. " + errorText(error), true);
+    }
+
+    // Draws one button per choice, then Cancel (or Close if there is no choice).
+    function choices(list) {
+      var box = byId("dose-dialog-choices");
+      box.textContent = "";
+      list.forEach(function (choice, index) {
+        box.appendChild(button(choice.text, "dose-choice-" + index, choice.pick));
+      });
+      var cancel = button(list.length ? "Cancel" : "Close", "dose-cancel", function () {
+        dialog.close();
+      });
+      cancel.disabled = saving;
+      box.appendChild(cancel);
+      if (dialog.open) cancel.focus();
+    }
+
+    function ask(notice) {
+      saving = false;
+      setStatus("dose-dialog-message", notice, !!notice);
+      var facts = byId("dose-dialog-facts");
+      facts.textContent = "";
+      var last = dosesOf(med)[0];
+      facts.appendChild(el("p", "", last
+        ? "Last recorded dose: " + showDateTime(doseTime(last)) + ", recorded by " + doseRecorder(last) + "."
+        : "No doses recorded in the last 7 days."));
+
+      var now = new Date();
+      var waiting = openSlots(med);
+      waiting.forEach(function (slot) {
+        facts.appendChild(el("p", "", "The " + slotName(slot, now) + " dose is " +
+          (slotState(slot, now) === "due" ? "due now" : "overdue") + "."));
+      });
+
+      var based = doseFacts(med);
+      choices(waiting.map(function (slot) {
+        return { text: "Count as the " + slotName(slot, now) + " dose", pick: function () { submit(slot, based); } };
+      }).concat({
+        text: waiting.length ? "Record as an extra dose" : "Record this dose",
+        pick: function () { submit(null, based); }
+      }));
+    }
+
+    function submit(slot, based) {
+      saving = true;
+      show("Saving…");
+      saveDose(med, slot, function () { return doseFacts(med) !== based; }).then(function (result) {
+        saving = false;
+        if (result.changed) {
+          ask("Nothing was saved, because the dose information just changed. Check it and choose again.");
+        } else if (result.saved) {
+          setStatus("med-status", result.message);
+          dialog.close();
+        } else {
+          show(result.message, true);
+        }
+      }).catch(fail);
+    }
+  }
+
+  function slotName(slot, now) {
+    return showTime(slot.at) + (dateKey(slot.at) !== dateKey(now) ? " (yesterday)" : "");
   }
 
   function undoDose(dose, node) {
