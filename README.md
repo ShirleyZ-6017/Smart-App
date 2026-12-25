@@ -8,7 +8,7 @@ GivenAt is a SMART on FHIR app that helps caregivers look after an elderly patie
 
 | Tab | What caregivers see and do |
 | --- | --- |
-| Medications | Current medications, dose, and when to take them. Today's doses are marked Upcoming, Due now, Overdue, or Taken. Caregivers can mark a dose as taken, undo it, and set reminder times. |
+| Medications | Current medications, dose, and when to take them. Today's doses are marked Upcoming, Due now, Overdue, Taken, or Skipped. Caregivers can mark a dose as taken or skip it with a reason, undo that, and set reminder times. |
 | Patient | Name, gender, birth date, age, health conditions with clinical status, and recent results. Results show at most 2 decimal places. A health summary can be shared by QR code. |
 | Schedule | Who is on duty now and next. Caregivers sign up for a date and hours, including overnight. |
 | Notes | Short notes shared between caregivers. |
@@ -46,6 +46,7 @@ Because of the cleanup, dose history usually covers about a day, and reminder ti
 - A dose is Due now from 30 minutes before its time and Overdue 1 hour after it.
 - **Record a dose now** always asks first. It shows the last recorded dose of that medication with its time and caregiver, or says that none was recorded in the last 7 days. If a scheduled dose is due or overdue, the caregiver chooses whether this counts as that dose or is an extra one. The app does not say whether another dose is safe.
 - **Mark as taken** records the current time in one tap. **Given earlier**, beside it and in **Record a dose now**, records the date and exact time a dose was really given. Future times and times more than 24 hours ago are rejected. The time is saved in `effectiveDateTime`.
+- **Skip** is offered on doses that are due or overdue and needs a reason: Refused, Asleep, Unwell, Not available, or Other with text. It is saved as a `MedicationAdministration` with status `not-done` and the reason in `statusReason`. A skipped dose is counted separately, stops reminders, and is never shown as given. Only the caregiver who skipped it can undo it. If someone already recorded that dose, nothing is saved and the app shows who did.
 - Doses are reloaded from the server before anything is saved. If that fails, nothing is saved and the app says why.
 - Before saving a scheduled dose, the app checks whether another caregiver already recorded it. Two people pressing the button at the same moment could still both save.
 - Dose times follow each device's own time zone, so caregivers should be in the same time zone.
@@ -64,7 +65,7 @@ Because of the cleanup, dose history usually covers about a day, and reminder ti
 | Results | `Observation` | Read |
 | Medications | `MedicationStatement`, `MedicationRequest`, `Medication` | Read |
 | Caregiver shifts | `Schedule` (one per shift) | Read and write |
-| Doses taken | `MedicationAdministration` | Read and write |
+| Doses taken or skipped | `MedicationAdministration` | Read and write |
 | Reminder times, and who is signed in | `Task` | Read and write |
 | Notes | `Communication` | Read and write |
 

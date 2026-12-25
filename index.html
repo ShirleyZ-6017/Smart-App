@@ -171,7 +171,8 @@
     }
 
     dialog::backdrop { background: rgb(16 24 40 / 55%); }
-    #dose-when { margin: 0; border: 1px solid #d8e0e8; border-radius: 0.4rem; }
+    .reason { padding: 0.3rem 0; font-weight: 400; }
+    #skip-fields, #dose-when { margin: 0; border: 1px solid #d8e0e8; border-radius: 0.4rem; }
     .row-actions { display: grid; flex: none; gap: 0.4rem; }
     .stack-buttons { display: grid; gap: 0.6rem; margin-top: 1rem; }
 
@@ -282,6 +283,7 @@
     .badge.taken { color: #1d6137; }
     .badge.due { color: #7a4d00; }
     .badge.overdue { color: #fff; background: #a12b2b; }
+    .badge.skipped { color: #17212b; background: #e3e8ee; border-style: dashed; }
     .badge.upcoming { color: #455465; }
 
     form .stack { display: grid; gap: 0.85rem; }
@@ -526,6 +528,26 @@
         <p id="leave-status" role="status" aria-live="polite"></p>
       </section>
     </section>
+
+    <dialog id="skip-dialog" aria-labelledby="skip-heading">
+      <h2 id="skip-heading"></h2>
+      <form id="skip-form" novalidate>
+        <fieldset id="skip-fields">
+          <legend>Why was it skipped?</legend>
+          <label class="reason"><input type="radio" name="skip-reason" id="skip-reason-refused" value="refused"> Refused</label>
+          <label class="reason"><input type="radio" name="skip-reason" value="asleep"> Asleep</label>
+          <label class="reason"><input type="radio" name="skip-reason" value="unwell"> Unwell</label>
+          <label class="reason"><input type="radio" name="skip-reason" value="not-available"> Not available</label>
+          <label class="reason"><input type="radio" name="skip-reason" id="skip-reason-other" value="other"> Other</label>
+          <label id="skip-other" hidden>Reason <input type="text" id="skip-other-text" autocomplete="off" maxlength="200"></label>
+        </fieldset>
+        <p id="skip-message" role="status" aria-live="polite"></p>
+        <div class="stack-buttons">
+          <button type="submit" id="skip-save">Skip this dose</button>
+          <button type="button" id="skip-cancel" class="small">Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="dose-dialog" aria-labelledby="dose-dialog-heading" aria-describedby="dose-dialog-facts">
       <h2 id="dose-dialog-heading"></h2>

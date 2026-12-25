@@ -6,6 +6,7 @@
 //
 //   Shift          -> Schedule                  (who covers which hours)
 //   Dose taken     -> MedicationAdministration  (what was taken, when, who recorded it)
+//   Dose skipped   -> MedicationAdministration  (status "not-done", with a reason)
 //   Reminder times -> Task                      (times a caregiver chose)
 //   Note           -> Communication
 //   Signed in      -> Task                      (one per open sign-in)
@@ -359,8 +360,10 @@ var CareApp = (function () {
           error.explanation = "There are more dose records than the app can check.";
           throw error;
         }
+        // Taken doses from any app, and doses skipped in this one.
         return withRecentSaves(list, "MedicationAdministration").filter(function (item) {
-          return item.resourceType === "MedicationAdministration" && item.status === "completed";
+          return item.resourceType === "MedicationAdministration" &&
+            (item.status === "completed" || (isSkipped(item) && !!ourId(item, "dose")));
         });
       });
   }
@@ -574,12 +577,23 @@ var CareApp = (function () {
     });
   }
 
+  // data.doses holds taken and skipped doses. Anything that means "given" must
+  // leave out the skipped ones.
+  function isSkipped(dose) { return dose.status === "not-done"; }
+
+  function skipReason(dose) {
+    return codeText((dose.statusReason || [])[0]) || "not recorded";
+  }
+
+  // What was recorded for a scheduled dose, taken or skipped. If two people
+  // saved at the same moment, taken wins: missing it could mean a double dose.
   function doseForSlot(slotId) {
-    return data.doses.filter(function (dose) { return ourId(dose, "dose") === slotId; })[0] || null;
+    var records = data.doses.filter(function (dose) { return ourId(dose, "dose") === slotId; });
+    return records.filter(function (dose) { return !isSkipped(dose); })[0] || records[0] || null;
   }
 
   function slotState(slot, now) {
-    if (slot.dose) return "taken";
+    if (slot.dose) return isSkipped(slot.dose) ? "skipped" : "taken";
     if (now - slot.at > OVERDUE_AFTER) return "overdue";
     if (slot.at - now <= DUE_EARLY) return "due";
     return "upcoming";
@@ -590,13 +604,20 @@ var CareApp = (function () {
       (dose.effectivePeriod && dose.effectivePeriod.start));
   }
 
+  // When a dose was recorded as taken or skipped:
   // "at 8:05 AM", with the day added when it was not today.
   function takenWhen(dose) {
     var at = doseTime(dose);
     return dateKey(at) === dateKey(new Date()) ? "at " + showTime(at) : showDateTime(at);
   }
 
-  function alreadyTaken(med, dose) {
+  function alreadyRecorded(med, dose) {
+    if (isSkipped(dose)) {
+      return "This dose of " + med.name + " was already recorded as skipped " + takenWhen(dose) +
+        " by " + doseRecorder(dose) + ". Reason: " + skipReason(dose) + ". Nothing was saved. " +
+        (isMine(dose) ? "To change it, undo the skip first."
+          : "Only they can undo it. If a dose was given after all, use Record a dose now.");
+    }
     return med.name + " was already taken " + takenWhen(dose) + ", recorded by " +
       doseRecorder(dose) + ". Do not give it again.";
   }
@@ -647,8 +668,8 @@ var CareApp = (function () {
 
     var now = new Date();
     var slots = doseSlots(now);
-    var count = { taken: 0, overdue: 0, due: 0, upcoming: 0 };
-    var labels = { taken: "Taken", overdue: "Overdue", due: "Due now", upcoming: "Upcoming" };
+    var count = { taken: 0, skipped: 0, overdue: 0, due: 0, upcoming: 0 };
+    var labels = { taken: "Taken", skipped: "Skipped", overdue: "Overdue", due: "Due now", upcoming: "Upcoming" };
 
     slots.forEach(function (slot) {
       var state = slotState(slot, now);
@@ -659,8 +680,10 @@ var CareApp = (function () {
       info.appendChild(el("span", "badge " + state, labels[state]));
       var yesterday = dateKey(slot.at) !== dateKey(now) ? "Yesterday " : "";
       info.appendChild(el("strong", "", " " + yesterday + showTime(slot.at) + " · " + slot.med.name));
-      info.appendChild(el("span", "result-date", slot.dose
-        ? "Taken " + takenWhen(slot.dose) + " · recorded by " + doseRecorder(slot.dose)
+      info.appendChild(el("span", "result-date", state === "skipped"
+        ? "Reason: " + skipReason(slot.dose) + " · recorded by " + doseRecorder(slot.dose) +
+          " " + takenWhen(slot.dose)
+        : slot.dose ? "Taken " + takenWhen(slot.dose) + " · recorded by " + doseRecorder(slot.dose)
         : "Dose: " + doseText(slot.med)));
       row.appendChild(info);
       if (!slot.dose) {
@@ -671,7 +694,16 @@ var CareApp = (function () {
         actions.appendChild(button("Given earlier", "earlier-" + slot.id, function () {
           openDoseDialog(slot.med, slot);
         }, "Given earlier: " + slot.med.name + ", " + showTime(slot.at)));
+        if (state === "due" || state === "overdue") {
+          actions.appendChild(button("Skip", "skip-" + slot.id, function () {
+            openSkipDialog(slot);
+          }, "Skip: " + slot.med.name + ", " + showTime(slot.at)));
+        }
         row.appendChild(actions);
+      } else if (state === "skipped" && isMine(slot.dose)) {
+        row.appendChild(button("Undo skip", "undo-skip-" + slot.dose.id, function (node) {
+          undoDose(slot.dose, node);
+        }, "Undo skip: " + slot.med.name + ", " + showTime(slot.at)));
       }
       list.appendChild(row);
     });
@@ -682,6 +714,7 @@ var CareApp = (function () {
         : "No current medications are recorded.";
     } else {
       summary.textContent = count.taken + " of " + slots.length + " taken"
+        + (count.skipped ? " · " + count.skipped + " skipped" : "")
         + (count.overdue ? " · " + count.overdue + " overdue" : "")
         + (count.due ? " · " + count.due + " due now" : "");
       if (count.overdue) summary.className = "problem";
@@ -760,14 +793,16 @@ var CareApp = (function () {
       var info = el("div");
       var name = codeText(dose.medicationCodeableConcept) ||
         (dose.medicationReference || {}).display || "Medication";
-      info.appendChild(el("strong", "", name));
-      info.appendChild(el("span", "result-date",
+      var skipped = isSkipped(dose);
+      if (skipped) info.appendChild(el("span", "badge skipped", "Skipped"));
+      info.appendChild(el("strong", "", (skipped ? " " : "") + name));
+      info.appendChild(el("span", "result-date", (skipped ? "Reason: " + skipReason(dose) + " · " : "") +
         showDateTime(doseTime(dose)) + " · " + doseRecorder(dose)));
       row.appendChild(info);
       if (ourId(dose, "dose") && isMine(dose)) {
         row.appendChild(button("Undo", "undo-" + dose.id, function (node) {
           undoDose(dose, node);
-        }, "Undo recorded dose of " + name));
+        }, (skipped ? "Undo skipped dose of " : "Undo recorded dose of ") + name));
       }
       list.appendChild(row);
     });
@@ -782,7 +817,7 @@ var CareApp = (function () {
     }, function (error) {
       var failure = new Error("Dose check failed");
       failure.explanation = "Recent doses could not be checked, so it is not known " +
-        "whether this one was already given. " + errorText(error);
+        "whether this one was already recorded. " + errorText(error);
       throw failure;
     });
   }
@@ -792,23 +827,27 @@ var CareApp = (function () {
   // givenAt is when it was really given, or null for now.
   // changed() is asked after the reload; true means the person confirmed
   // against information that is now out of date, so nothing is saved.
+  // reason is a CodeableConcept if the dose was skipped, not given.
   // Resolves to { saved, duplicate, changed, message }.
-  function saveDose(med, slot, givenAt, changed) {
+  function saveDose(med, slot, givenAt, changed, reason) {
     return checkDoses().then(function () {
       var existing = slot && doseForSlot(slot.id);
       if (existing) {
-        return { duplicate: true, message: alreadyTaken(med, existing) };
+        return { duplicate: true, message: alreadyRecorded(med, existing) };
       }
       if (changed && changed()) return { changed: true };
 
       var resource = {
         resourceType: "MedicationAdministration",
         identifier: owned("dose", slot ? slot.id : null),
-        status: "completed",
+        status: reason ? "not-done" : "completed",
         subject: patientReference(),
+        // FHIR requires a time here. For a skipped dose it is when that was
+        // recorded, not when anything was given.
         effectiveDateTime: (givenAt || new Date()).toISOString(),
         performer: [{ actor: { display: person.name } }]
       };
+      if (reason) resource.statusReason = [reason];
       if (med.concept) {
         resource.medicationCodeableConcept = med.concept;
       } else if (med.reference && String(med.reference.reference || "").charAt(0) !== "#") {
@@ -821,6 +860,10 @@ var CareApp = (function () {
 
       return save(resource).then(function (saved) {
         data.doses.push(saved);
+        if (reason) {
+          return { saved: true, message: med.name + ", " + showTime(slot.at) +
+            " dose, recorded as skipped. Reason: " + skipReason(saved) + "." };
+        }
         return { saved: true, message: med.name + " recorded as taken" +
           (givenAt ? " " + takenWhen(saved) : "") + "." };
       });
@@ -839,6 +882,97 @@ var CareApp = (function () {
       node.disabled = false;
       renderMeds();
     });
+  }
+
+  // ---------- "Skip" on a due or overdue dose ----------
+
+  var SKIP_REASONS = {
+    refused: "Refused", asleep: "Asleep", unwell: "Unwell",
+    "not-available": "Not available", other: "Other"
+  };
+  var skippingSlot = null;   // the scheduled dose the skip form is open for
+
+  function openSkipDialog(slot) {
+    var dialog = byId("skip-dialog");
+    if (dialog.open) return;
+    skippingSlot = slot;
+    byId("skip-form").reset();   // no reason is chosen in advance
+    byId("skip-heading").textContent = "Skip the " + slotName(slot, new Date()) +
+      " dose of " + slot.med.name + "?";
+    byId("skip-fields").hidden = false;
+    byId("skip-save").hidden = false;
+    byId("skip-cancel").textContent = "Cancel";
+    setStatus("skip-message", "");
+    setSkipBusy(false);
+    showSkipOther();
+    dialog.showModal();
+  }
+
+  function showSkipOther() {
+    byId("skip-other").hidden = !byId("skip-reason-other").checked;
+  }
+
+  function setSkipBusy(busy) {
+    byId("skip-fields").disabled = busy;
+    byId("skip-save").disabled = busy;
+    byId("skip-cancel").disabled = busy;
+  }
+
+  // Returns the reason as a CodeableConcept, or null after saying what is missing.
+  function readSkipReason() {
+    var choice = document.querySelector("#skip-form input[name=skip-reason]:checked");
+    if (!choice) {
+      setStatus("skip-message", "Choose a reason.", true);
+      byId("skip-reason-refused").focus();
+      return null;
+    }
+    var text = SKIP_REASONS[choice.value];
+    if (choice.value === "other") {
+      text = byId("skip-other-text").value.trim();
+      if (!text) {
+        setStatus("skip-message", "Write the reason.", true);
+        byId("skip-other-text").focus();
+        return null;
+      }
+    }
+    return {
+      coding: [{ system: ID_SYSTEM + "skip-reason", code: choice.value, display: SKIP_REASONS[choice.value] }],
+      text: text
+    };
+  }
+
+  function submitSkip(event) {
+    event.preventDefault();
+    if (byId("skip-save").disabled || byId("skip-save").hidden) return;
+    var reason = readSkipReason();
+    if (!reason) return;
+
+    var slot = skippingSlot;
+    setSkipBusy(true);
+    setStatus("skip-message", "Saving…");
+    saveDose(slot.med, slot, null, null, reason).then(function (result) {
+      setSkipBusy(false);
+      if (result.saved) {
+        setStatus("med-status", result.message);
+        byId("skip-dialog").close();
+        return;
+      }
+      // Someone already recorded this dose. Show who, with nothing left to save.
+      byId("skip-fields").hidden = true;
+      byId("skip-save").hidden = true;
+      byId("skip-cancel").textContent = "Close";
+      byId("skip-cancel").focus();
+      setStatus("skip-message", result.message, true);
+    }).catch(function (error) {
+      setSkipBusy(false);
+      setStatus("skip-message", "The skip was not saved. " + errorText(error), true);
+    });
+  }
+
+  function skipDialogClosed() {
+    renderMeds();
+    var opener = byId("skip-" + skippingSlot.id);
+    if (opener) opener.focus();
   }
 
   // ---------- "Record a dose now" and "Given earlier" ----------
@@ -863,12 +997,12 @@ var CareApp = (function () {
     byId("dose-when-fields").hidden = !byId("dose-earlier").checked;
   }
 
-  // Recorded doses of this medication, newest first. Doses recorded by another
+  // Taken doses of this medication, newest first, never skipped ones. Doses recorded by another
   // app may not point to this record, so the same name also counts.
   function dosesOf(med) {
     var name = med.name.trim().toLowerCase();
     return data.doses.filter(function (dose) {
-      if (!doseTime(dose)) return false;
+      if (!doseTime(dose) || isSkipped(dose)) return false;
       var links = (dose.supportingInformation || []).concat(dose.request || []);
       var link = dose.medicationReference || {};
       return links.some(function (item) { return item.reference === med.key; }) ||
@@ -877,7 +1011,8 @@ var CareApp = (function () {
     }).sort(function (a, b) { return doseTime(b) - doseTime(a); });
   }
 
-  // Scheduled doses of this medication that are due or overdue and not taken.
+  // Scheduled doses of this medication that are due or overdue, with nothing
+  // recorded for them.
   function openSlots(med) {
     var now = new Date();
     return doseSlots(now).filter(function (slot) {
@@ -963,8 +1098,8 @@ var CareApp = (function () {
 
     function ask(notice) {
       saving = false;
-      var taken = onlySlot && doseForSlot(onlySlot.id);
-      if (taken) { show(alreadyTaken(med, taken), true); return; }
+      var recorded = onlySlot && doseForSlot(onlySlot.id);
+      if (recorded) { show(alreadyRecorded(med, recorded), true); return; }
       setStatus("dose-dialog-message", notice, !!notice);
       var facts = byId("dose-dialog-facts");
       facts.textContent = "";
@@ -1031,9 +1166,11 @@ var CareApp = (function () {
     node.disabled = true;
     save(Object.assign({}, dose, { status: "entered-in-error" })).then(function () {
       data.doses = data.doses.filter(function (item) { return item.id !== dose.id; });
-      setStatus("med-status", "The recorded dose was removed.");
+      setStatus("med-status", isSkipped(dose)
+        ? "The skip was undone." : "The recorded dose was removed.");
     }).catch(function (error) {
-      setStatus("med-status", "The dose was not removed. " + errorText(error), true);
+      setStatus("med-status", (isSkipped(dose) ? "The skip was not undone. "
+        : "The dose was not removed. ") + errorText(error), true);
     }).then(function () {
       node.disabled = false;
       renderMeds();
@@ -1900,6 +2037,13 @@ var CareApp = (function () {
     byId("download-calendar").addEventListener("click", downloadCalendar);
     byId("google-calendar").addEventListener("click", toggleGoogle);
     byId("toggle-reminders").addEventListener("click", toggleReminders);
+    byId("skip-form").addEventListener("submit", submitSkip);
+    byId("skip-form").addEventListener("change", showSkipOther);
+    byId("skip-cancel").addEventListener("click", function () { byId("skip-dialog").close(); });
+    byId("skip-dialog").addEventListener("close", skipDialogClosed);
+    byId("skip-dialog").addEventListener("cancel", function (event) {
+      if (byId("skip-cancel").disabled) event.preventDefault();   // still saving
+    });
     byId("dose-now").addEventListener("change", showGivenFields);
     byId("dose-earlier").addEventListener("change", showGivenFields);
     byId("dismiss-reminder").addEventListener("click", dismissReminder);
