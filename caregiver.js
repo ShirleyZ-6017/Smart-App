@@ -1258,22 +1258,44 @@ var CareApp = (function () {
     renderDueReminder();
   }
 
+  var namedPopups = [];   // pop-ups on screen that name a medication
+
+  function appOnScreen() {
+    return document.visibilityState === "visible" && document.hasFocus();
+  }
+
+  // Pop-ups can appear over other apps, on a lock screen, or on a shared
+  // display. They name the medication only while someone is looking at the app.
+  // Otherwise one generic pop-up covers everything that is due.
   function sendPopups() {
     if (popupPermission() !== "granted") return;
-    dueSlots().forEach(function (slot) {
-      if (notified[slot.id] || popupsFailed) return;
-      notified[slot.id] = true;
-      try {
-        new Notification("Medication due", {
-          body: slot.med.name + " at " + showTime(slot.at),
-          tag: slot.id
+    var waiting = dueSlots().filter(function (slot) { return !notified[slot.id]; });
+    if (!waiting.length) return;
+    waiting.forEach(function (slot) { notified[slot.id] = true; });
+    try {
+      if (appOnScreen()) {
+        waiting.forEach(function (slot) {
+          namedPopups.push(new Notification("Medication due", {
+            body: slot.med.name + " at " + showTime(slot.at),
+            tag: slot.id
+          }));
         });
-      } catch (error) {
-        // Chrome on Android refuses pop-ups from a plain page.
-        popupsFailed = true;
-        renderReminderSwitch();
+      } else {
+        new Notification(EVENT_TITLE, { body: EVENT_DETAILS, tag: "givenat-" + Date.now() });
       }
-    });
+    } catch (error) {
+      // Chrome on Android refuses pop-ups from a plain page.
+      popupsFailed = true;
+      renderReminderSwitch();
+    }
+  }
+
+  // Takes named pop-ups away when the person leaves the app, so the names do
+  // not stay behind in the notification list.
+  function closeNamedPopups() {
+    if (appOnScreen()) return;
+    namedPopups.forEach(function (popup) { if (popup.close) popup.close(); });
+    namedPopups = [];
   }
 
   // ---------- Calendar ----------
@@ -1301,49 +1323,66 @@ var CareApp = (function () {
       : dateKey(date).replace(/-/g, "") + "T" + pad(date.getHours()) + pad(date.getMinutes()) + "00";
   }
 
-  // One repeating event per medication and time, in the device's local time.
-  // Used by both the calendar file and the Google Calendar links.
+  // Also used for pop-ups when the app is not on screen.
+  // Calendars are often shared and shown on lock screens, so events say nothing
+  // about which medication or dose it is. Never add names, doses, or record ids
+  // to anything that goes into an event.
+  var EVENT_TITLE = "Medication reminder";
+  var EVENT_DETAILS = "Open GivenAt to see what is due and whether it was already given.";
+
+  // Repeating events in the device's local time, for both the calendar file and
+  // the Google Calendar links. Medications with the same time, days, and end
+  // date share one event. names is only for showing inside the app.
   function calendarEvents(now) {
     var events = [];
     data.meds.forEach(function (med) {
       timesFor(med).rules.forEach(function (rule) {
+        var days = DAY_CODES.filter(function (code) { return rule.days.indexOf(code) >= 0; });
         var first = null;
         var from = med.start && med.start > now ? med.start : now;
         for (var i = 0; i < 8 && !first; i += 1) {
           var day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
           var at = atTime(day, rule.time);
-          if (rule.days.indexOf(DAY_CODES[day.getDay()]) >= 0 && at >= from) first = at;
+          if (days.indexOf(DAY_CODES[day.getDay()]) >= 0 && at >= from) first = at;
         }
         if (!first || (med.end && first > med.end)) return;
+
+        var id = rule.time.replace(":", "") + "-" + days.join("") +
+          (med.end ? "-" + dateKey(med.end) : "");
+        var event = events.filter(function (item) { return item.id === id; })[0];
+        if (event) {
+          if (event.names.indexOf(med.name) < 0) event.names.push(med.name);
+          if (first < event.start) event.start = first;
+          if (med.end > event.end) event.end = med.end;
+          return;
+        }
         events.push({
-          med: med,
-          rule: rule,
+          id: id,
+          names: [med.name],
+          rule: { time: rule.time, days: days },
           start: first,
-          repeat: rule.days.length === 7 ? "FREQ=DAILY" : "FREQ=WEEKLY;BYDAY=" +
-            rule.days.map(function (code) { return code.slice(0, 2).toUpperCase(); }).join(","),
-          title: "Medication: " + med.name,
-          details: "Dose: " + doseText(med) + ". Check the app first to see if it was already taken."
+          end: med.end,
+          repeat: days.length === 7 ? "FREQ=DAILY" : "FREQ=WEEKLY;BYDAY=" +
+            days.map(function (code) { return code.slice(0, 2).toUpperCase(); }).join(",")
         });
       });
     });
-    return events;
+    return events.sort(function (a, b) { return a.start - b.start; });
   }
 
   function buildCalendar(now) {
     var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GivenAt//EN", "CALSCALE:GREGORIAN"];
     calendarEvents(now).forEach(function (event) {
-      var end = event.med.end;
       lines.push("BEGIN:VEVENT",
-        "UID:" + event.med.key.replace("/", "-") + "-" + event.rule.time.replace(":", "") + "-" +
-          event.rule.days.join("") + "@smart-caregiver-app",
+        "UID:reminder-" + event.id + "@smart-caregiver-app",
         "DTSTAMP:" + icsDate(now, true),
         "DTSTART:" + icsDate(event.start),
         "DURATION:PT15M",
-        "RRULE:" + event.repeat + (end ? ";UNTIL=" + icsDate(end) : ""),
-        "SUMMARY:" + icsText(event.title),
-        "DESCRIPTION:" + icsText(event.details),
+        "RRULE:" + event.repeat + (event.end ? ";UNTIL=" + icsDate(event.end) : ""),
+        "SUMMARY:" + icsText(EVENT_TITLE),
+        "DESCRIPTION:" + icsText(EVENT_DETAILS),
         "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M",
-        "DESCRIPTION:" + icsText("Medication due: " + event.med.name),
+        "DESCRIPTION:" + icsText(EVENT_TITLE),
         "END:VALARM", "END:VEVENT");
     });
     lines.push("END:VCALENDAR");
@@ -1353,14 +1392,13 @@ var CareApp = (function () {
   // Opens Google Calendar with the event filled in. The person checks it and
   // presses Save there, so this app never needs access to their calendar.
   function googleLink(event) {
-    var end = event.med.end;
     var params = new URLSearchParams({
       action: "TEMPLATE",
-      text: event.title,
-      details: event.details,
+      text: EVENT_TITLE,
+      details: EVENT_DETAILS,
       dates: icsDate(event.start) + "/" + icsDate(new Date(event.start.getTime() + 15 * MINUTE)),
       ctz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      recur: "RRULE:" + event.repeat + (end ? ";UNTIL=" + icsDate(end, true) : "")
+      recur: "RRULE:" + event.repeat + (event.end ? ";UNTIL=" + icsDate(event.end, true) : "")
     });
     return "https://calendar.google.com/calendar/render?" + params.toString();
   }
@@ -1390,8 +1428,8 @@ var CareApp = (function () {
     if (!ready) return;
     calendarEvents(new Date()).forEach(function (event) {
       var row = el("li");
-      var link = el("a", "", "Add " + event.med.name + ", " + timesText([event.rule]));
-      link.id = "google-" + event.med.key + event.rule.time + event.rule.days.join("");
+      var link = el("a", "", "Add " + timesText([event.rule]) + ": " + event.names.join(", "));
+      link.id = "google-" + event.id;
       link.href = googleLink(event);
       link.target = "_blank";
       link.rel = "noopener noreferrer";
@@ -1410,7 +1448,7 @@ var CareApp = (function () {
     link.click();
     link.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    setStatus("calendar-status", "Calendar file downloaded. Open it to add the reminders. Download it again if the times change.");
+    setStatus("calendar-status", "Calendar file downloaded. Open it to add the reminders. If the times change, delete the old events yourself and download it again.");
   }
 
   // ---------- Schedule tab ----------
@@ -1869,7 +1907,9 @@ var CareApp = (function () {
     loadReminderChoice();
     renderAll();
     setInterval(refresh, REFRESH_EVERY);
+    window.addEventListener("blur", closeNamedPopups);
     document.addEventListener("visibilitychange", function () {
+      closeNamedPopups();
       if (!document.hidden) refresh();
     });
     return refresh();
