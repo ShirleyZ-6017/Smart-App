@@ -45,6 +45,9 @@ Closing the tab is not signing out. The app cannot see that the person left, so 
 - If the record has no exact times, the app says so and does not remind anyone until a caregiver sets times.
 - Times are chosen in 10-minute steps. A time already in the record, such as 8:15, is kept.
 - A dose is Due now from 30 minutes before its time and Overdue 1 hour after it.
+- **Record a dose now** always asks first. It shows the last recorded dose of that medication with its time and caregiver, or says that none was recorded in the last 7 days. If a scheduled dose is due or overdue, the caregiver chooses whether this counts as that dose or is an extra one. The app does not say whether another dose is safe.
+- **Mark as taken** records the current time in one tap. **Given earlier**, beside it and in **Record a dose now**, records the date and exact time a dose was really given. Future times and times more than 24 hours ago are rejected. The time is saved in `effectiveDateTime`.
+- Doses are reloaded from the server before anything is saved. If that fails, nothing is saved and the app says why.
 - Before saving a scheduled dose, the app checks whether another caregiver already recorded it. Two people pressing the button at the same moment could still both save.
 - Dose times follow each device's own time zone, so caregivers should be in the same time zone.
 - **Turn on reminders** and **Turn off reminders** can be used at any time, and the choice is remembered on that device. Due doses appear at the top of the page while it is open, even if browser notifications are denied. Browser pop-ups are added when they are allowed. A website cannot ask again after notifications are denied, so that has to be changed in the browser settings. Chrome on Android does not allow pop-ups from this kind of page.
