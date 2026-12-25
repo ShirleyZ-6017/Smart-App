@@ -8,10 +8,12 @@ GivenAt is a SMART on FHIR app that helps caregivers look after an elderly patie
 
 | Tab | What caregivers see and do |
 | --- | --- |
-| Patient | Name, gender, birth date, age, health conditions with clinical status, and recent results. Results show at most 2 decimal places. A health summary can be shared by QR code. |
 | Medications | Current medications, dose, and when to take them. Today's doses are marked Upcoming, Due now, Overdue, or Taken. Caregivers can mark a dose as taken, undo it, and set reminder times. |
+| Patient | Name, gender, birth date, age, health conditions with clinical status, and recent results. Results show at most 2 decimal places. A health summary can be shared by QR code. |
 | Schedule | Who is on duty now and next. Caregivers sign up for a date and hours, including overnight. |
 | Notes | Short notes shared between caregivers. |
+
+The app opens on Medications. Who is on duty now is always shown above the tabs.
 
 Caregivers see each other's entries when they sign in to **the same patient**. The page refreshes every minute, or when **Refresh** is pressed.
 
@@ -70,7 +72,7 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | App home and OAuth redirect target. Shows the Patient, Medications, Schedule, and Notes tabs. |
+| `index.html` | App home and OAuth redirect target. Shows the Medications, Patient, Schedule, and Notes tabs. |
 | `caregiver.js` | Medications, reminders, schedule, and notes. |
 | `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
 | `launch/launch.html` | Optional sign-in that lets you pick any sandbox patient. |

@@ -1424,10 +1424,17 @@ var CareApp = (function () {
 
   function renderShifts() {
     var list = byId("shift-list");
-    var onNow = byId("on-now");
-    if (data.ok.shifts === null) { onNow.textContent = "Loading schedule…"; return; }
-    if (!data.ok.shifts && !data.shifts.length) {
-      onNow.textContent = "The schedule could not be loaded.";
+    // Shown above the tabs. Only changes are written, so screen readers do not
+    // repeat it every minute.
+    function showOnDuty(message, isError) {
+      if (byId("on-now").textContent !== message) setStatus("on-now", message, isError);
+    }
+    if (data.ok.shifts === null || (!data.ok.shifts && !data.shifts.length)) {
+      var failed = data.ok.shifts === false;
+      var message = failed ? "The schedule could not be loaded." : "Loading schedule…";
+      showOnDuty(message, failed);
+      list.textContent = "";
+      list.appendChild(el("li", failed ? "problem" : "muted", message));
       return;
     }
 
@@ -1443,12 +1450,12 @@ var CareApp = (function () {
     }).sort(function (a, b) { return a.start - b.start; });
 
     var current = shifts.filter(function (shift) { return shift.start <= now; });
-    onNow.textContent = current.length
-      ? "On now: " + current.map(function (shift) {
+    showOnDuty(current.length
+      ? "On duty now: " + current.map(function (shift) {
         return shiftName(shift.item) + " (until " + (dateKey(shift.end) === dateKey(now)
           ? showTime(shift.end) : showDateTime(shift.end)) + ")";
       }).join(", ")
-      : "No one is signed up right now.";
+      : "No one is signed up right now.");
 
     keepFocus(function () {
       list.textContent = "";
@@ -1736,14 +1743,15 @@ var CareApp = (function () {
   function resetDemo() {
     if (!client) return Promise.reject(new Error("Not signed in."));
     var everything = function () { return true; };
+    var problem = null;
     return settleSession().then(function () {
-      return Promise.all([
-        clearRecords("dose", "", everything),
-        clearRecords("reminder", "", everything),
-        clearRecords("note", "", everything),
-        clearRecords("shift", "", everything),
-        clearRecords("session", "", everything)
-      ]);
+      // Let every kind finish before reporting a problem. Otherwise deletions
+      // would still be running while the person carries on.
+      return Promise.all(["dose", "reminder", "note", "shift", "session"].map(function (kind) {
+        return clearRecords(kind, "", everything).catch(function (error) { problem = error; });
+      }));
+    }).then(function () {
+      if (problem) throw problem;
     }).then(function () {
       try { localStorage.removeItem("caregiver-reminders"); } catch (error) {}
     }, function (error) {

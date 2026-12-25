@@ -175,6 +175,8 @@
     .row-actions { display: grid; flex: none; gap: 0.4rem; }
     .stack-buttons { display: grid; gap: 0.6rem; margin-top: 1rem; }
 
+    .on-now { margin: 1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+
     #google-links li { margin: 0.4rem 0; }
 
     label { display: block; font-weight: 600; }
@@ -345,14 +347,16 @@
         <button id="dismiss-reminder" class="small" type="button">Dismiss</button>
       </div>
 
+      <p id="on-now" class="on-now" role="status"></p>
+
       <div role="tablist" aria-label="Sections">
-        <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="true">Patient</button>
-        <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="false" tabindex="-1">Medications</button>
+        <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="true">Medications</button>
+        <button type="button" role="tab" id="tab-patient" aria-controls="panel-patient" aria-selected="false" tabindex="-1">Patient</button>
         <button type="button" role="tab" id="tab-schedule" aria-controls="panel-schedule" aria-selected="false" tabindex="-1">Schedule</button>
         <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="false" tabindex="-1">Notes</button>
       </div>
 
-      <div id="panel-patient" role="tabpanel" aria-labelledby="tab-patient">
+      <div id="panel-patient" role="tabpanel" aria-labelledby="tab-patient" hidden>
       <section class="panel" aria-labelledby="patient-heading">
         <h2 id="patient-heading">Patient information</h2>
         <dl class="identity-grid">
@@ -429,7 +433,7 @@
 
       </div>
 
-      <div id="panel-meds" role="tabpanel" aria-labelledby="tab-meds" hidden>
+      <div id="panel-meds" role="tabpanel" aria-labelledby="tab-meds">
         <p id="med-status" role="status" aria-live="polite"></p>
 
         <section class="panel" aria-labelledby="doses-heading">
@@ -475,7 +479,6 @@
       <div id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule" hidden>
         <section class="panel" aria-labelledby="shifts-heading">
           <h2 id="shifts-heading">Who is caring for the patient</h2>
-          <p id="on-now"></p>
           <ul id="shift-list" class="care-list"></ul>
         </section>
 
