@@ -27,16 +27,13 @@ Caregivers can only undo, remove, or change what they added themselves: doses, r
 
 This is a rule in the app, not security. The public test server itself lets anyone edit its data.
 
-### Reset on sign-out
+### Ending a shift, resetting, and cleanup
 
-This is a demo on a public server, so entries are deleted when people sign out:
+- **End my shift** signs out and keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
+- **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, and signs out. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
+- **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes doses, notes, reminder times, and sign-in records last updated over 24 hours ago, and shifts that ended over 24 hours ago. If it fails, sign-in continues.
 
-- **Others are still signed in to the same patient:** only the entries of the person signing out are deleted.
-- **No one else is signed in:** everything added in this app for that patient is deleted, so the next person starts blank.
-
-The patient's original records are never touched. Names stay in the "Who are you?" list on the device until someone removes them.
-
-Closing the tab is not signing out. The app cannot see that the person left, so it counts them as signed in until it has not heard from them for 1 hour. Their entries stay until the next time the last person signs out. A phone that is locked or in another app for over an hour also counts as signed out. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
+Because of the cleanup, dose history usually covers about a day, and reminder times must be set again after 24 hours without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
 
 ### Medications and reminders
 
@@ -67,7 +64,7 @@ Closing the tab is not signing out. The app cannot see that the person left, so 
 | Reminder times, and who is signed in | `Task` | Read and write |
 | Notes | `Communication` | Read and write |
 
-Removing a single entry marks it inactive or entered in error. Signing out deletes them.
+Removing a single entry marks it inactive or entered in error. **Reset demo** and the automatic cleanup delete entries.
 
 ## Files
 
@@ -98,6 +95,6 @@ These URLs assume a project site with the default domain. A repository named `<o
 
 ## Patient sign-in
 
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, sign out and sign in again, or the new requests may be rejected.
+`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, end your shift and sign in again, or the new requests may be rejected.
 
 **Create QR code** builds a document from the patient's details and recent results, encrypts it in the browser, and hosts it on the public [SHL demo API](https://api.vaxx.link). The result is a [SMART Health Link](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html) you can scan in the [viewer](https://viewer.tcpdev.org/). It does not include medications, conditions, shifts, or notes. [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
