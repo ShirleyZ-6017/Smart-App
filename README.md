@@ -36,7 +36,7 @@ This is a rule in the app, not security. The public test server itself lets anyo
 ### Ending a shift, resetting, and cleanup
 
 - **End my shift** signs out and keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
-- **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, and signs out. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
+- **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, removes all names from the "Who are you?" list on that device, and signs out. Lists on other devices are not changed. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
 - **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes doses, notes, reminder times, and sign-in records last updated over 24 hours ago, and shifts that ended over 24 hours ago. If it fails, sign-in continues.
 
 Because of the cleanup, dose history usually covers about a day, and reminder times must be set again after 24 hours without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
@@ -58,7 +58,7 @@ Because of the cleanup, dose history usually covers about a day, and reminder ti
 - **Google Calendar** lists a link for each reminder. Each link opens Google Calendar with a repeating event filled in, and the person presses **Save** there.
 - **Download calendar file** gives an `.ics` file for other calendars. Some calendars use their own alert settings.
 - **Calendar events never include medication names or doses.** They are titled "Medication reminder" and point back to GivenAt. Medications with the same time, days, and end date share one event. Names appear only inside the app.
-- **Delete older calendar events yourself.** The app has no access to anyone's calendar, so it cannot change or remove events. Events added before this change may still show names and doses. If the times change, delete the old events and add them again.
+- **Delete older calendar events yourself.** The app has no access to anyone's calendar, so it cannot change or remove events. If the times change, delete the old events and add them again.
 
 ## FHIR data
 
