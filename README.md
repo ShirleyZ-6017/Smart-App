@@ -17,6 +17,10 @@ The app opens on Medications. Who is on duty now is always shown above the tabs.
 
 Caregivers see each other's entries when they sign in to **the same patient**. The page refreshes every minute, or when **Refresh** is pressed.
 
+### Colors
+
+Colors follow the "Harbor Calm" design sheet and are set once as variables at the top of `index.html`. The app follows the device's light or dark setting. Text has a contrast of at least 4.5:1, and every status has a symbol and a word, not just a color. Solid buttons mark the main action in each place.
+
 ### Who are you?
 
 After sign-in, everyone must choose who they are before the patient's page opens. Names used before on that device are listed, like an account chooser, and new people can enter theirs. The list is stored only in that browser. **Switch person** goes back to this page without deleting anything, and **Remove** takes a name off the list.

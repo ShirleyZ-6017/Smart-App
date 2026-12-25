@@ -675,7 +675,7 @@ var CareApp = (function () {
       var state = slotState(slot, now);
       count[state] += 1;
 
-      var row = el("li", "care-row");
+      var row = el("li", "care-row " + state);
       var info = el("div");
       info.appendChild(el("span", "badge " + state, labels[state]));
       var yesterday = dateKey(slot.at) !== dateKey(now) ? "Yesterday " : "";
@@ -688,9 +688,12 @@ var CareApp = (function () {
       row.appendChild(info);
       if (!slot.dose) {
         var actions = el("div", "row-actions");
-        actions.appendChild(button("Mark as taken", "take-" + slot.id, function (node) {
+        var take = button("Mark as taken", "take-" + slot.id, function (node) {
           recordDose(slot.med, slot, node);
-        }, "Mark as taken: " + slot.med.name + ", " + showTime(slot.at)));
+        }, "Mark as taken: " + slot.med.name + ", " + showTime(slot.at));
+        // Solid only when the dose is waiting, so those stand out.
+        if (state === "due" || state === "overdue") take.classList.add("primary");
+        actions.appendChild(take);
         actions.appendChild(button("Given earlier", "earlier-" + slot.id, function () {
           openDoseDialog(slot.med, slot);
         }, "Given earlier: " + slot.med.name + ", " + showTime(slot.at)));
@@ -750,7 +753,7 @@ var CareApp = (function () {
       card.appendChild(el("p", "", "When to take: " + when));
 
       if (med.type === "MedicationRequest") {
-        card.appendChild(el("p", "result-date", "From an active prescription"));
+        card.appendChild(el("span", "badge clinical", "From an active prescription"));
       }
 
       var actions = el("div", "actions");
@@ -1086,11 +1089,14 @@ var CareApp = (function () {
       var box = byId("dose-dialog-choices");
       box.textContent = "";
       list.forEach(function (choice, index) {
-        box.appendChild(button(choice.text, "dose-choice-" + index, choice.pick));
+        var pick = button(choice.text, "dose-choice-" + index, choice.pick);
+        if (choice.main) pick.classList.add("primary");
+        box.appendChild(pick);
       });
       var cancel = button(list.length ? "Cancel" : "Close", "dose-cancel", function () {
         dialog.close();
       });
+      cancel.classList.add("quiet");
       cancel.disabled = saving;
       box.appendChild(cancel);
       if (dialog.open) cancel.focus();
@@ -1121,10 +1127,11 @@ var CareApp = (function () {
 
       var based = doseFacts(med);
       var list = waiting.map(function (slot) {
-        return { text: "Count as the " + slotName(slot, now) + " dose", pick: function () { submit(slot, based); } };
+        return { main: true, text: "Count as the " + slotName(slot, now) + " dose", pick: function () { submit(slot, based); } };
       });
       if (!onlySlot) {
         list.push({
+          main: !waiting.length,
           text: waiting.length ? "Record as an extra dose" : "Record this dose",
           pick: function () { submit(null, based); }
         });
