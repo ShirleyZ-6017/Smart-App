@@ -560,8 +560,6 @@
           <h3>Add to your calendar</h3>
           <p>Calendar reminders also work when this page is closed. They do not name the
             medication or dose.</p>
-          <p><strong>Added reminders before?</strong> Older events may show medication names and
-            doses. GivenAt cannot change or delete them, so please delete them from your calendar yourself.</p>
           <div class="actions">
             <button id="google-calendar" class="small" type="button" aria-expanded="false" aria-controls="google-panel">Google Calendar</button>
             <button id="download-calendar" class="small" type="button">Download calendar file</button>
@@ -721,7 +719,8 @@
     document.getElementById("reset-demo").addEventListener("click", function () {
       if (!confirm(
         "Reset the demo? This clears EVERY caregiver's entries for this patient: all doses, " +
-        "reminder times, shifts, and notes, not just yours. It cannot be undone."
+        "reminder times, shifts, and notes, not just yours. It also removes all names from the " +
+        "\"Who are you?\" list on this device. It cannot be undone."
       )) return;
 
       setLeaving(true, "Deleting every caregiver's entries…");

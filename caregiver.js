@@ -1921,7 +1921,8 @@ var CareApp = (function () {
   }
 
   // "Reset demo": deletes everything this app saved for this patient, from
-  // every caregiver. If anything is left, it fails and the person stays in.
+  // every caregiver, then the names on this device. If any entry is left, it
+  // fails, the names stay, and the person stays in.
   function resetDemo() {
     if (!client) return Promise.reject(new Error("Not signed in."));
     var everything = function () { return true; };
@@ -1935,7 +1936,11 @@ var CareApp = (function () {
     }).then(function () {
       if (problem) throw problem;
     }).then(function () {
-      try { localStorage.removeItem("caregiver-reminders"); } catch (error) {}
+      peopleInMemory = [];
+      try {
+        localStorage.removeItem("caregiver-reminders");
+        localStorage.removeItem("caregiver-people");
+      } catch (error) {}
     }, function (error) {
       clearing = false;
       touchSession().catch(function () {});
