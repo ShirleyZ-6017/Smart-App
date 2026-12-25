@@ -81,6 +81,7 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 | --- | --- |
 | `index.html` | App home and OAuth redirect target. Shows the Medications, Patient, Schedule, and Notes tabs. |
 | `caregiver.js` | Medications, reminders, schedule, and notes. |
+| `favicon.svg` | Browser tab icon, from the GivenAt logo. The full logo is in the header of `index.html`. |
 | `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
 | `launch/launch.html` | Optional sign-in that lets you pick any sandbox patient. |
 | `health.html` | Static hosting smoke check. |
