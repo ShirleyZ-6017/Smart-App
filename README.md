@@ -50,8 +50,10 @@ Because of the cleanup, dose history usually covers about a day, and reminder ti
 - Before saving a scheduled dose, the app checks whether another caregiver already recorded it. Two people pressing the button at the same moment could still both save.
 - Dose times follow each device's own time zone, so caregivers should be in the same time zone.
 - **Turn on reminders** and **Turn off reminders** can be used at any time, and the choice is remembered on that device. Due doses appear at the top of the page while it is open, even if browser notifications are denied. Browser pop-ups are added when they are allowed. A website cannot ask again after notifications are denied, so that has to be changed in the browser settings. Chrome on Android does not allow pop-ups from this kind of page.
-- **Google Calendar** lists a link for each medication time. Each link opens Google Calendar with a repeating event filled in, and the person presses **Save** there. The app has no access to anyone's Google account, so it cannot update or remove events later.
-- **Download calendar file** gives an `.ics` file for other calendars. Calendar reminders work when the app is closed. Download it again if the times change. Some calendars use their own alert settings.
+- **Google Calendar** lists a link for each reminder. Each link opens Google Calendar with a repeating event filled in, and the person presses **Save** there.
+- **Download calendar file** gives an `.ics` file for other calendars. Some calendars use their own alert settings.
+- **Calendar events never include medication names or doses.** They are titled "Medication reminder" and point back to GivenAt. Medications with the same time, days, and end date share one event. Names appear only inside the app.
+- **Delete older calendar events yourself.** The app has no access to anyone's calendar, so it cannot change or remove events. Events added before this change may still show names and doses. If the times change, delete the old events and add them again.
 
 ## FHIR data
 
