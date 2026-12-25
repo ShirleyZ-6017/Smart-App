@@ -1258,22 +1258,44 @@ var CareApp = (function () {
     renderDueReminder();
   }
 
+  var namedPopups = [];   // pop-ups on screen that name a medication
+
+  function appOnScreen() {
+    return document.visibilityState === "visible" && document.hasFocus();
+  }
+
+  // Pop-ups can appear over other apps, on a lock screen, or on a shared
+  // display. They name the medication only while someone is looking at the app.
+  // Otherwise one generic pop-up covers everything that is due.
   function sendPopups() {
     if (popupPermission() !== "granted") return;
-    dueSlots().forEach(function (slot) {
-      if (notified[slot.id] || popupsFailed) return;
-      notified[slot.id] = true;
-      try {
-        new Notification("Medication due", {
-          body: slot.med.name + " at " + showTime(slot.at),
-          tag: slot.id
+    var waiting = dueSlots().filter(function (slot) { return !notified[slot.id]; });
+    if (!waiting.length) return;
+    waiting.forEach(function (slot) { notified[slot.id] = true; });
+    try {
+      if (appOnScreen()) {
+        waiting.forEach(function (slot) {
+          namedPopups.push(new Notification("Medication due", {
+            body: slot.med.name + " at " + showTime(slot.at),
+            tag: slot.id
+          }));
         });
-      } catch (error) {
-        // Chrome on Android refuses pop-ups from a plain page.
-        popupsFailed = true;
-        renderReminderSwitch();
+      } else {
+        new Notification(EVENT_TITLE, { body: EVENT_DETAILS, tag: "givenat-" + Date.now() });
       }
-    });
+    } catch (error) {
+      // Chrome on Android refuses pop-ups from a plain page.
+      popupsFailed = true;
+      renderReminderSwitch();
+    }
+  }
+
+  // Takes named pop-ups away when the person leaves the app, so the names do
+  // not stay behind in the notification list.
+  function closeNamedPopups() {
+    if (appOnScreen()) return;
+    namedPopups.forEach(function (popup) { if (popup.close) popup.close(); });
+    namedPopups = [];
   }
 
   // ---------- Calendar ----------
@@ -1301,6 +1323,7 @@ var CareApp = (function () {
       : dateKey(date).replace(/-/g, "") + "T" + pad(date.getHours()) + pad(date.getMinutes()) + "00";
   }
 
+  // Also used for pop-ups when the app is not on screen.
   // Calendars are often shared and shown on lock screens, so events say nothing
   // about which medication or dose it is. Never add names, doses, or record ids
   // to anything that goes into an event.
@@ -1884,7 +1907,9 @@ var CareApp = (function () {
     loadReminderChoice();
     renderAll();
     setInterval(refresh, REFRESH_EVERY);
+    window.addEventListener("blur", closeNamedPopups);
     document.addEventListener("visibilitychange", function () {
+      closeNamedPopups();
       if (!document.hidden) refresh();
     });
     return refresh();
