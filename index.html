@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Medications, notes, and a shared schedule for caregivers, using the SMART sandbox.">
+  <meta name="description" content="Medications, notes, and a health summary to share at visits, for patients and their caregivers. Uses the SMART sandbox.">
   <title>GivenAt</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 
@@ -385,6 +385,22 @@
     }
     .care-row.overdue { border-left-color: var(--status-overdue-fg); }
 
+    .button-link {
+      display: inline-grid;
+      align-items: center;
+      min-height: 3rem;
+      padding: 0.6rem 1rem;
+      border-radius: 0.4rem;
+      background: var(--brand-primary);
+      color: var(--brand-on-primary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .passcode { font-size: 1.6rem; letter-spacing: 0.15em; }
+    #share-sections ul { margin: 0.2rem 0 1rem; }
+    #share-review-heading:focus, #share-result-heading:focus { outline: none; }
+    #caregiver-heading { margin-top: 1.5rem; }
+
     #qr:not(:empty) { width: fit-content; padding: 1rem; background: #fff; }
 
     form .stack { display: grid; gap: 0.85rem; }
@@ -413,7 +429,9 @@
 
     <section id="signed-out" aria-labelledby="welcome-heading">
       <h2 id="welcome-heading">Welcome</h2>
-      <p>Track medications, notes, and who is on duty in one place. Every caregiver should sign in to the same patient.</p>
+      <p>For people who take several medications, and the family and caregivers who help them.
+        Keep track of doses together, and share a health summary at a visit instead of filling in
+        the same form again. Everyone should sign in to the same patient.</p>
       <ul>
         <li><a href="./launch.html">Sign in</a></li>
         <li><a href="./health.html">Health check</a></li>
@@ -427,7 +445,9 @@
 
     <section id="who" class="panel" hidden aria-labelledby="who-heading">
       <h2 id="who-heading" tabindex="-1">Who are you?</h2>
-      <p>Choose your name to see the patient. It is shown on everything you add.</p>
+      <p>Choose who you are to open the record. It is shown on everything you add.</p>
+      <button id="person-self" type="button">I'm the patient</button>
+      <h3 id="caregiver-heading">I'm a caregiver</h3>
       <ul id="person-list" class="care-list"></ul>
       <form id="person-form" novalidate>
         <label><span id="person-new-label">Enter your name</span>
@@ -457,6 +477,10 @@
       </div>
 
       <p id="on-now" class="on-now" role="status"></p>
+
+      <div id="visit-card" class="on-now" hidden>
+        Going to a visit? <button id="visit-share" class="small" type="button">Share my health summary</button>
+      </div>
 
       <div role="tablist" aria-label="Sections">
         <button type="button" role="tab" id="tab-meds" aria-controls="panel-meds" aria-selected="true">Medications</button>
@@ -526,19 +550,36 @@
 
       <section class="panel" aria-labelledby="share-heading">
         <h2 id="share-heading">Share health summary</h2>
-        <p class="muted">
-          Create a secure link to a summary of patient details and recent results.
-          Medications and conditions are not included.
-          Scan the QR code to open it in a compatible viewer.
-        </p>
-
-        <button id="share" type="button">Create QR code</button>
+        <p class="muted">Going to a visit? Share your current medications, allergies, health
+          conditions, and recent results instead of writing them on a form again. The clinic
+          scans a QR code to open them.</p>
+        <button id="share" type="button">Review what to share</button>
         <p id="share-status" class="muted" role="status" aria-live="polite"></p>
 
-        <textarea id="share-link" hidden readonly
-          aria-label="Health summary link"></textarea>
+        <div id="share-review" hidden>
+          <h3 id="share-review-heading" tabindex="-1">Check your summary</h3>
+          <p>This comes from the medical record. If something is wrong or missing, tell the clinic.
+            Untick anything you do not want to share.</p>
+          <p id="share-details"></p>
+          <div id="share-sections"></div>
+          <p class="muted">Notes, shifts, reminder times, and recorded doses are never shared.</p>
+          <button id="share-create" type="button">Create link and QR code</button>
+        </div>
 
-        <div id="qr" aria-label="QR code for the health summary"></div>
+        <div id="share-result" hidden>
+          <h3 id="share-result-heading" tabindex="-1">Show this to the clinic</h3>
+          <p>Passcode: <strong id="share-passcode" class="passcode"></strong><br>
+            They need it to open the summary. Tell them only when you want them to.</p>
+          <div id="qr" role="img" aria-label="QR code for the health summary"></div>
+          <p>Works until <strong id="share-expires"></strong>, or until you stop sharing. Leaving this
+            page does not turn it off, and you can only stop it from here.</p>
+          <div class="actions">
+            <a id="share-open" class="button-link" target="_blank" rel="noopener noreferrer">See what the clinic sees</a>
+            <button id="share-stop" class="small danger" type="button">Stop sharing</button>
+          </div>
+          <label for="share-link">Link</label>
+          <textarea id="share-link" readonly></textarea>
+        </div>
       </section>
 
       </div>
@@ -625,10 +666,10 @@
 
       <section class="panel" aria-labelledby="leave-heading">
         <h2 id="leave-heading">Finished?</h2>
-        <p>Ending your shift signs you out and keeps everyone's entries. Come back on this
-          device and pick your name to change yours.</p>
+        <p>Signing out keeps everyone's entries. Come back on this device and choose who you
+          are to change yours.</p>
         <div class="actions">
-          <button id="end-shift" type="button">End my shift</button>
+          <button id="end-shift" type="button">Sign out</button>
           <button id="reset-demo" class="small danger" type="button">Reset demo</button>
         </div>
         <p id="leave-status" role="status" aria-live="polite"></p>
@@ -675,13 +716,12 @@
   </main>
 
   <script src="./caregiver.js"></script>
+  <script src="./share.js"></script>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth =
       params.has("code") || params.has("error") || params.has("state");
 
-    var signedInPatient = null;
-    var patientObservations = [];
 
     if (cameBackFromAuth) {
       document.getElementById("signed-out").hidden = true;
@@ -712,7 +752,7 @@
         }
       });
 
-    // "End my shift" signs out and keeps all entries.
+    // "Sign out" keeps all entries.
     document.getElementById("end-shift").addEventListener("click", function () {
       setLeaving(true, "Signing out…");
       CareApp.endShift().then(leave, leave);
@@ -729,7 +769,7 @@
       setLeaving(true, "Deleting every caregiver's entries…");
       CareApp.resetDemo().then(leave, function () {
         setLeaving(false, "Some entries could not be deleted, so you are still signed in. " +
-          "Check your connection and try Reset demo again, or end your shift.");
+          "Check your connection and try Reset demo again, or sign out without deleting.");
       });
     });
 
@@ -743,14 +783,6 @@
       sessionStorage.clear();
       location.href = "./";
     }
-
-    document.getElementById("share").addEventListener("click", function () {
-      createHealthLink().catch(function (error) {
-        document.getElementById("share-status").textContent =
-          "Could not create the health link: " +
-          ((error && error.message) || String(error));
-      });
-    });
 
     // Tabs: click, or use the left and right arrow keys, Home, and End.
     var tabs = Array.from(document.querySelectorAll('[role="tab"]'));
@@ -780,21 +812,26 @@
       });
     });
 
+    document.getElementById("visit-share").addEventListener("click", function () {
+      selectTab(document.getElementById("tab-patient"));
+      document.getElementById("share-heading").scrollIntoView();
+      document.getElementById("share").focus();
+    });
+
     // Loads the Patient, then conditions, results, and the caregiver tabs.
     function loadPatientRecord(client) {
       return client.patient.read().then(function (patient) {
-        signedInPatient = patient;
-
         showPatientIdentity(patient);
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
 
         CareApp.start(client);
+        ShareApp.start(client, patient);
+        document.getElementById("visit-card").hidden = !CareApp.isPatient();
         loadConditions(client, client.patient.id);
 
         return searchPatientObservations(client, client.patient.id)
           .then(function (observations) {
-            patientObservations = observations;
             renderRecentResults(observations);
           })
           .catch(function () {
@@ -1132,171 +1169,6 @@
       }
 
       return age >= 0 ? age + " years" : "Not recorded";
-    }
-
-    // Creates an encrypted SMART Health Link for the loaded patient summary.
-    async function createHealthLink() {
-      var status = document.getElementById("share-status");
-      var button = document.getElementById("share");
-
-      if (!signedInPatient) {
-        status.textContent = "Patient information has not loaded yet.";
-        return;
-      }
-
-      status.textContent = "Encrypting your health summary...";
-      button.disabled = true;
-
-      try {
-        var jose = await import(
-          "https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm"
-        );
-
-        var bundle = createSummaryBundle(
-          signedInPatient,
-          patientObservations
-        );
-
-        var keyBytes = crypto.getRandomValues(new Uint8Array(32));
-        var key = base64url(keyBytes);
-
-        var encrypted = await new jose.CompactEncrypt(
-          new TextEncoder().encode(JSON.stringify(bundle))
-        )
-          .setProtectedHeader({
-            alg: "dir",
-            enc: "A256GCM",
-            cty: "application/fhir+json"
-          })
-          .encrypt(keyBytes);
-
-        status.textContent = "Hosting the encrypted summary...";
-
-        var created = await fetch("https://api.vaxx.link/api/shl", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: "{}"
-        });
-
-        if (!created.ok) {
-          throw new Error("Could not create a health link.");
-        }
-
-        var shl = await created.json();
-
-        var uploaded = await fetch(
-          "https://api.vaxx.link/api/shl/" +
-          encodeURIComponent(shl.id) + "/file",
-          {
-            method: "POST",
-            headers: {
-              "content-type": "application/fhir+json",
-              authorization: "Bearer " + shl.managementToken
-            },
-            body: encrypted
-          }
-        );
-
-        if (!uploaded.ok) {
-          throw new Error("Could not upload the encrypted summary.");
-        }
-
-        var payload = {
-          url: "https://api.vaxx.link/api/shl/" + shl.id,
-          key: key,
-          label: "Patient Health Summary"
-        };
-
-        var shlink = "shlink:/" + base64url(JSON.stringify(payload));
-
-        var viewer =
-          "https://viewer.tcpdev.org/shlink.html#" + shlink;
-
-        var linkBox = document.getElementById("share-link");
-        linkBox.hidden = false;
-        linkBox.value = viewer;
-
-        var qr = document.getElementById("qr");
-        qr.textContent = "";
-
-        new QRCode(qr, {
-          text: viewer,
-          width: 240,
-          height: 240,
-          correctLevel: QRCode.CorrectLevel.L
-        });
-
-        status.textContent =
-          "Your health summary is ready. Scan the QR code or copy the link.";
-
-      } finally {
-        button.disabled = false;
-      }
-    }
-
-    // Creates a FHIR document Bundle containing the Patient and Observations.
-    function createSummaryBundle(patient, observations) {
-      var entries = [];
-
-      var patientEntry = makeBundleEntry(patient);
-      entries.push(patientEntry);
-
-      var observationEntries = observations.map(makeBundleEntry);
-      entries = entries.concat(observationEntries);
-
-      var composition = {
-        resourceType: "Composition",
-        status: "final",
-        type: {
-          coding: [{
-            system: "http://loinc.org",
-            code: "60591-5",
-            display: "Patient summary Document"
-          }]
-        },
-        subject: {
-          reference: patientEntry.fullUrl
-        },
-        date: new Date().toISOString(),
-        title: "Patient Health Summary",
-        author: [{
-          display: "GivenAt"
-        }],
-        section: [{
-          title: "Recent results",
-          code: {
-            coding: [{
-              system: "http://loinc.org",
-              code: "30954-2",
-              display: "Relevant diagnostic tests/laboratory data"
-            }]
-          },
-          entry: observationEntries.map(function (item) {
-            return { reference: item.fullUrl };
-          })
-        }]
-      };
-
-      entries.unshift(makeBundleEntry(composition));
-
-      return {
-        resourceType: "Bundle",
-        type: "document",
-        timestamp: new Date().toISOString(),
-        entry: entries
-      };
-    }
-
-    function makeBundleEntry(resource) {
-      var copy = JSON.parse(JSON.stringify(resource));
-      var id = copy.id || crypto.randomUUID();
-
-      copy.id = id;
-
-      return {
-        fullUrl: "urn:uuid:" + id,
-        resource: copy
-      };
     }
 
     // Encodes a string or byte array using URL-safe Base64.
