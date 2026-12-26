@@ -100,7 +100,9 @@ var CareApp = (function () {
   }
 
   function showTime(date) {
-    return date.toLocaleTimeString(I18n.locale, { hour: "numeric", minute: "2-digit" });
+    // French writes "8 h 05". Non-breaking spaces keep a time on one line.
+    return date.toLocaleTimeString(I18n.locale, { hour: "numeric", minute: "2-digit" })
+      .replace(/ /g, "\u00a0");
   }
 
   function showDay(date) {
