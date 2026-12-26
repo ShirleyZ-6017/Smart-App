@@ -44,7 +44,7 @@ The app connects to the SMART Health IT R4 sandbox. Each search uses the patient
 | `Patient` | `client.patient.read()` | Name, gender, birth date, age |
 | `Condition` | `Condition?patient={id}` | Current and past conditions |
 | `Observation` | `Observation?patient={id}&code={LOINC codes}` | Newest height, blood pressure, HDL, LDL |
-| `AllergyIntolerance` | `AllergyIntolerance?patient={id}` | Allergies in the shared summary |
+| `AllergyIntolerance` | `AllergyIntolerance?patient={id}` | Allergies and intolerances in the shared summary |
 | `MedicationStatement` | `MedicationStatement?patient={id}&status=active` | Current medications and doses |
 | `MedicationRequest` | `MedicationRequest?patient={id}&status=active` | Used only if there are no active statements |
 | `Medication` | Included with the two searches above | Medication name |
@@ -98,7 +98,7 @@ The server may grant fewer scopes than the app asks for. If a request is refused
 ## Requirement 5: Responsible development
 
 - **Synthetic data:** All patient data comes from the SMART Health IT sandbox and is synthetic. Caregivers are told to use made-up names.
-- **Secret protection:** The app is a public client, so there is no client secret. No tokens or passwords are in this repository. The access token is kept in the browser's session storage and is cleared when the person signs out.
+- **Secret protection:** The app is a public client, so there is no client secret. No tokens or passwords are in this repository. A shared summary link and its passcode are remembered in the browser that made them until the link expires or is stopped. The access token is kept in the browser's session storage and is cleared when the person signs out.
 - **Limitations:** Caregivers choose a name without a password, so names are not verified. Entries are saved on a public test server. The shared summary is encrypted, but it is stored on a public demo service. Two people saving the same dose at the same moment could both be recorded. The app is a demo and is not for real care.
 
 ## Requirement 6: Kill the Clipboard
@@ -111,7 +111,7 @@ Patients are intended users of GivenAt. After sign-in they choose **I'm the pati
 2. Select **Review what to share**. Check the list and untick any section you want to leave out.
 3. Select **Create link and QR code**. Note the 6-digit passcode.
 4. Scan the QR code with a phone, or select **See what the clinic sees**. Enter the passcode.
-5. Select **Stop sharing**. The link no longer opens.
+5. Select **Stop sharing**. The link no longer opens. If you do not, it works for 3 days.
 
 The viewer may open in French. Select **EN** at the top right for English.
 
@@ -127,7 +127,7 @@ The pictures use a synthetic sandbox patient. The link in them has been turned o
 | --- | --- |
 | Name, gender, birth date, and contact details and address if recorded | `Patient` |
 | Current medications and doses | `MedicationStatement`, or `MedicationRequest` if there are none |
-| Current allergies and reactions | `AllergyIntolerance` |
+| Current allergies and intolerances, with reactions | `AllergyIntolerance` |
 | Current health conditions | `Condition` |
 | Newest height, blood pressure, HDL, and LDL | `Observation` |
 
@@ -138,7 +138,7 @@ Record numbers, such as a social security number, are left out. Caregiver notes,
 1. The app loads fresh data and lists it for the patient to check. If any part cannot be loaded, no summary is made, because it would look complete when it is not.
 2. It builds a FHIR document `Bundle` with the section layout of an International Patient Summary. An empty section says "None in this record. This does not confirm that there are none." A section the patient left out says "Not shared".
 3. The browser encrypts the document (AES-256-GCM) and uploads only the encrypted copy to the public [SHL demo API](https://api.vaxx.link). The key is in the link, not on that server.
-4. The QR code opens a [viewer](https://viewer.tcpdev.org/), which asks for the passcode and decrypts the summary in the clinic's browser. The link expires after 24 hours.
+4. The QR code opens a [viewer](https://viewer.tcpdev.org/), which asks for the passcode and decrypts the summary in the clinic's browser. The link expires after 3 days.
 
 **How it reduces repeated information and manual entry**
 
@@ -146,7 +146,8 @@ The patient does not have to remember or rewrite medications, doses, allergies, 
 
 **What works now**
 
-- Review, choosing sections, the link and QR code, the passcode, the 24-hour expiry, and Stop sharing
+- Review, choosing sections, the link and QR code, the passcode, the 3-day expiry, and Stop sharing
+- Closing the page and coming back on the same device to show the QR code again or stop it
 - Opening the summary in the viewer. This was tested by reading the QR code from the screen and opening its link in a separate browser.
 
 **Planned improvements**
@@ -155,7 +156,7 @@ The patient does not have to remember or rewrite medications, doses, allergies, 
 - Add immunizations, and let patients add a correction or a reason for the visit.
 - Test importing the summary into a clinic system. This has not been tried.
 - Use a private hosting service. The current one is a public demo and is not for real health information.
-- Let patients stop a link after leaving the page. For now it can only be stopped from the page that made it, or it expires.
+- Let patients stop a link from another device. For now it can only be stopped on the device that made it, or it expires.
 
 ## What it does
 
@@ -189,7 +190,7 @@ This is a rule in the app, not security. The public test server itself lets anyo
 ### Signing out, resetting, and cleanup
 
 - **Sign out** keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
-- **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, removes all names from the "Who are you?" list on that device, and signs out. Lists on other devices are not changed. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
+- **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, turns off summary links made on that device, removes all names from its "Who are you?" list, and signs out. Lists on other devices are not changed. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
 - **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes notes and sign-in records last updated over 24 hours ago, doses last updated over 48 hours ago, shifts that ended over 24 hours ago, and reminder times last updated over 7 days ago. If it fails, sign-in continues.
 
 The app shows the last 24 hours of doses. It keeps them for 48 hours so a dose recorded early for an evening slot still counts the next morning. Because of the cleanup, reminder times must be set again after 7 days without a change. Only records with this app's own identifier are ever deleted; the patient's original records are never touched. The public server may keep old versions of deleted records, and events already added to a calendar stay there.
@@ -220,7 +221,7 @@ The app shows the last 24 hours of doses. It keeps them for 48 hours so a dose r
 | Patient details | `Patient` | Read |
 | Health conditions | `Condition` | Read |
 | Results | `Observation` | Read |
-| Allergies, for the shared summary | `AllergyIntolerance` | Read |
+| Allergies and intolerances, for the shared summary | `AllergyIntolerance` | Read |
 | Medications | `MedicationStatement`, `MedicationRequest`, `Medication` | Read |
 | Caregiver shifts | `Schedule` (one per shift) | Read and write |
 | Doses taken or skipped | `MedicationAdministration` | Read and write |
