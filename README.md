@@ -4,6 +4,104 @@ GivenAt is a SMART on FHIR app that helps caregivers look after an elderly patie
 
 > **Demo only.** Caregiver entries are saved on a public test server that anyone can read and that may be cleared. Do not enter real names or health information, and do not rely on this app for real care.
 
+## Launch instructions for reviewers
+
+- **First URL to open:** https://shirleyz-6017.github.io/Smart-App/
+- **Sandbox:** SMART Health IT R4 sandbox (https://launch.smarthealthit.org). The app connects to it automatically.
+- **Launch mode:** Patient standalone launch.
+- **Settings to enter:** None. The client ID (`my_web_app`), scopes, and FHIR server URL are already set in `launch.html`.
+
+1. Open the first URL and select **Sign in**.
+2. On the sandbox sign-in page, choose the patient **Mr. Abdul Koepp** and sign in. Keep the password the page fills in; if it is empty, any text works.
+3. Approve the access request. The sandbox sends you back to the app.
+4. On **Who are you?**, enter a made-up name and select **Continue**.
+
+**A successful launch shows:** the Medications tab, with "You are [your name]" at the top and the message "Updated at [time]". The Patient tab shows the patient's name, conditions, and recent results.
+
+The sandbox is public and its patient list can change. If that patient is missing, use the [patient picker](https://shirleyz-6017.github.io/Smart-App/launch/launch.html) to choose another.
+
+If the patient has no scheduled doses, select **Set times** on a medication, save a time, and the dose appears under **Today's doses**.
+
+## Requirement 1: Working app and clear purpose
+
+GivenAt is for family members and other caregivers who share the care of one patient. When several people help, it is easy to lose track of whether a dose was already given. GivenAt puts medications, shifts, and notes in one shared place.
+
+The starter app signed a patient in, listed parts of their record, and created a health link. I added:
+
+- Today's doses, marked Upcoming, Due now, Overdue, Taken, or Skipped
+- Recording a dose as taken, given earlier, or skipped with a reason, with a check for doses someone else already recorded
+- Reminder times and calendar reminders
+- A shared caregiver schedule and shared notes
+- A choice of caregiver name, so each entry shows who made it
+
+## Requirement 2: FHIR data retrieval and use
+
+The app connects to the SMART Health IT R4 sandbox. Each search uses the patient ID that came back from sign-in (`client.patient.id`), so it only asks for that patient's records.
+
+| Resource | Example request | How the app uses it |
+| --- | --- | --- |
+| `Patient` | `client.patient.read()` | Name, gender, birth date, age |
+| `Condition` | `Condition?patient={id}` | Current and past conditions |
+| `Observation` | `Observation?patient={id}&code={LOINC codes}` | Newest height, blood pressure, HDL, LDL |
+| `MedicationStatement` | `MedicationStatement?patient={id}&status=active` | Current medications and doses |
+| `MedicationRequest` | `MedicationRequest?patient={id}&status=active` | Used only if there are no active statements |
+| `Medication` | Included with the two searches above | Medication name |
+| `MedicationAdministration` | `MedicationAdministration?patient={id}` | Doses taken or skipped |
+| `Schedule` | `Schedule?actor=Patient/{id}` | Caregiver shifts |
+| `Task` | `Task?patient={id}` | Reminder times, and who is signed in |
+| `Communication` | `Communication?patient={id}` | Notes |
+
+A `MedicationAdministration` created by the app points to the patient in `subject`, and to the medication record it belongs to in `request` or `supportingInformation`.
+
+## Requirement 3: SMART workflow and settings
+
+The app uses the `fhirclient` JavaScript library, version 3.0.1.
+
+| Setting | Value in this app |
+| --- | --- |
+| Launch type | Standalone. The app starts the launch itself, and `launch/patient` asks the sandbox to supply the patient. |
+| FHIR server (`iss`) | `https://launch.smarthealthit.org/v/r4/sim/{launch options}/fhir`, built in `launch.html` |
+| Client ID | `my_web_app`. It is a public name for the app, not a secret. |
+| Redirect URI | `https://shirleyz-6017.github.io/Smart-App/index.html` |
+
+| Scope | Why it is requested |
+| --- | --- |
+| `launch/patient` | Asks the sandbox to supply the patient |
+| `openid fhirUser` | Identifies the signed-in user |
+| `patient/Patient.read`, `Condition.read`, `Observation.read` | Patient tab |
+| `patient/MedicationStatement.read`, `MedicationRequest.read`, `Medication.read` | Medication list |
+| `patient/MedicationAdministration.read` and `.write` | Doses taken or skipped |
+| `patient/Schedule.read` and `.write` | Caregiver shifts |
+| `patient/Task.read` and `.write` | Reminder times and sign-in records |
+| `patient/Communication.read` and `.write` | Notes |
+| `patient/AllergyIntolerance.read`, `patient/Immunization.read` | Left from the starter app. Not used in this version. |
+
+1. `launch.html` calls `FHIR.oauth2.authorize()`. The library reads the server's SMART configuration and sends the browser to the authorization server.
+2. The user signs in and approves access. The server sends the browser back to `index.html` with a one-time authorization code.
+3. `index.html` calls `FHIR.oauth2.ready()`. The library exchanges the code for an access token and returns a client.
+4. The client sends the access token with each FHIR request.
+
+The server may grant fewer scopes than the app asks for. If a request is refused, that part of the page shows an error message.
+
+## Requirement 4: Accurate and understandable information
+
+- A missing patient detail or result shows "Not recorded".
+- "No current conditions are recorded" and "Health conditions could not be loaded" are separate messages, so a failed request does not look like an empty record.
+- If medications, doses, or reminder times cannot be loaded, today's dose list is hidden and the app tells caregivers to check with each other first.
+- Doses are shown exactly as recorded and are not rounded.
+- If the record has no exact times, the app says "No exact times set" and does not guess.
+- The app does not show allergies, and it does not say whether another dose is safe.
+
+## Requirement 5: Responsible development
+
+- **Synthetic data:** All patient data comes from the SMART Health IT sandbox and is synthetic. Caregivers are told to use made-up names.
+- **Secret protection:** The app is a public client, so there is no client secret. No tokens or passwords are in this repository. The access token is kept in the browser's session storage and is cleared when the shift ends.
+- **Limitations:** Caregivers choose a name without a password, so names are not verified. Entries are saved on a public test server. Two people saving the same dose at the same moment could both be recorded. The app is a demo and is not for real care.
+
+## Requirement 6: Not applicable
+
+GivenAt is designed for caregivers, not for patients to use themselves.
+
 ## What it does
 
 | Tab | What caregivers see and do |
