@@ -176,7 +176,7 @@ Caregivers see each other's entries when they sign in to **the same patient**. T
 
 GivenAt opens in French if the browser prefers French, and in English otherwise. The button in the header switches language, and the choice is remembered on that device. The clinic's viewer uses the same browser setting, but switching language in GivenAt does not change it.
 
-Text from the medical record, such as medication names, doses, allergies, and conditions, stays as it was recorded. A wrong translation of those could be dangerous. Notes and names stay as typed. The sandbox's own sign-in pages are in English only. The French is written for France and follows the terms used by the national health insurance site, [ameli.fr](https://www.ameli.fr/), such as "prise", "posologie", "aidant", "maladies", and "synthèse". It was not reviewed by a professional translator.
+Text from the medical record, such as medication names, doses, allergies, and conditions, stays as it was recorded. A wrong translation of those could be dangerous. Notes and names stay as typed. The sandbox's own sign-in pages are in English only. The French is written for Quebec. Health terms such as "prise", "posologie", "aidant", "maladies", and "synthèse" follow the French national health insurance site, [ameli.fr](https://www.ameli.fr/). It was not reviewed by a professional translator.
 
 ### Colors
 
