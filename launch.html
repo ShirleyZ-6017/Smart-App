@@ -31,9 +31,8 @@
     button { font: inherit; font-weight: 600; min-height: 3rem; padding: 0.6rem 1rem; border: 1px solid var(--brand); border-radius: 0.4rem; background: var(--surface); color: var(--brand); cursor: pointer; }
     button:hover:not(:disabled) { background: var(--highlight); }
     button:disabled { cursor: wait; opacity: 0.6; }
-    button.patient { display: block; width: 100%; padding: 0.75rem 0.5rem; border: 0; border-radius: 0; background: none; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+    button.patient { display: block; width: 100%; min-height: 3.25rem; padding: 0.75rem 0.5rem; border: 0; border-radius: 0; background: none; color: var(--text); text-align: left; overflow-wrap: anywhere; }
     button.patient:hover:not(:disabled) { background: var(--highlight); }
-    button.patient small { display: block; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
     button:focus-visible, a:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
     a { color: var(--brand); }
     #error { color: var(--error); font-weight: 600; }
@@ -59,20 +58,21 @@
   <script>
     // Patient standalone launch against the SMART Health IT R4 sandbox.
     // Choosing a name only tells the sandbox which patient to offer on its own
-    // sign-in page. The counts are what the sandbox held in December 2026.
+    // sign-in page. All have medications, and all
+    // but Mr. Koepp had allergies recorded in December 2026.
     var SUGGESTED = [
-      ["e6d67197-97a1-499b-83f8-eea9ef95cf0c", "Ms. Christin Stiedemann", "Born 1942 · 5 medications · 6 allergies · Atrial fibrillation"],
-      ["a9fb0d0f-fb3c-4173-ad19-ec9ba84f4d02", "Mrs. Lourdes Alcántar", "Born 1940 · 4 medications · 1 allergy · Heart failure, stroke"],
-      ["e65aa207-9ec7-493e-987b-b2c686f1af10", "Mrs. Laticia Dibbert", "Born 1948 · 5 medications · 1 allergy · Heart failure, rheumatoid arthritis"],
-      ["0ac13d55-d566-450a-aea0-f6a71f1ad73b", "Mr. Dennis Durgan", "Born 1949 · 6 medications · 4 allergies · Heart failure, high blood pressure"],
-      ["6c1a94c7-5d69-4041-8785-96f2c563ce82", "Mr. Douglas Walsh", "Born 1949 · 8 medications · 3 allergies · Epilepsy, heart failure"],
-      ["d00b080d-706e-4cd8-ae87-6531e798b1fd", "Mr. Ali Herman", "Born 1952 · 5 medications · 3 allergies · Prostate cancer"],
-      ["018f428e-34f6-4707-8009-5ad742f901e7", "Mr. Abdul Koepp", "Born 1956 · 3 medications · No allergies recorded"],
-      ["bc76f6c4-48cc-45b2-98f1-5792e72decdc", "Mr. Franklyn Klein", "Born 1962 · 3 medications · 2 allergies · Allergic rhinitis"],
-      ["d4f1aab1-73e6-4d51-98eb-e1556406b2a3", "Mr. Hobert Murazik", "Born 1963 · 3 medications · 1 allergy · High blood pressure"],
-      ["9e2e28b1-1db8-489f-a5d4-3d7e6b2b3a0c", "Mrs. Jonelle Kohler", "Born 1966 · 3 medications · 6 allergies · High blood pressure"],
-      ["c79b748f-a792-4aea-bca5-c7c9c5b188cd", "Mr. Asa Hermiston", "Born 1971 · 5 medications · 4 allergies · Rheumatoid arthritis"],
-      ["76d2fa2d-66a6-4823-8dab-52cd70822844", "Mrs. Reyna Ziemann", "Born 1974 · 5 medications · 10 allergies · High blood pressure"]
+      ["e6d67197-97a1-499b-83f8-eea9ef95cf0c", "Ms. Christin Stiedemann"],
+      ["a9fb0d0f-fb3c-4173-ad19-ec9ba84f4d02", "Mrs. Lourdes Alcántar"],
+      ["e65aa207-9ec7-493e-987b-b2c686f1af10", "Mrs. Laticia Dibbert"],
+      ["0ac13d55-d566-450a-aea0-f6a71f1ad73b", "Mr. Dennis Durgan"],
+      ["6c1a94c7-5d69-4041-8785-96f2c563ce82", "Mr. Douglas Walsh"],
+      ["d00b080d-706e-4cd8-ae87-6531e798b1fd", "Mr. Ali Herman"],
+      ["018f428e-34f6-4707-8009-5ad742f901e7", "Mr. Abdul Koepp"],
+      ["bc76f6c4-48cc-45b2-98f1-5792e72decdc", "Mr. Franklyn Klein"],
+      ["d4f1aab1-73e6-4d51-98eb-e1556406b2a3", "Mr. Hobert Murazik"],
+      ["9e2e28b1-1db8-489f-a5d4-3d7e6b2b3a0c", "Mrs. Jonelle Kohler"],
+      ["c79b748f-a792-4aea-bca5-c7c9c5b188cd", "Mr. Asa Hermiston"],
+      ["76d2fa2d-66a6-4823-8dab-52cd70822844", "Mrs. Reyna Ziemann"]
     ];
 
     function byId(id) { return document.getElementById(id); }
@@ -116,15 +116,12 @@
       document.querySelectorAll("button").forEach(function (button) { button.disabled = busy; });
     }
 
-    function addPatient(id, name, about) {
+    function addPatient(id, name) {
       var row = document.createElement("li");
       var button = document.createElement("button");
       button.type = "button";
       button.className = "patient";
       button.textContent = name;
-      var detail = document.createElement("small");
-      detail.textContent = about;
-      button.appendChild(detail);
       button.addEventListener("click", function () { authorize(id); });
       row.appendChild(button);
       byId("suggested").appendChild(row);
@@ -136,7 +133,7 @@
       authorize("");
     } else {
       byId("chooser").hidden = false;
-      SUGGESTED.forEach(function (item) { addPatient(item[0], item[1], item[2]); });
+      SUGGESTED.forEach(function (item) { addPatient(item[0], item[1]); });
       byId("short-list").addEventListener("click", function () { authorize(""); });
     }
 
