@@ -41,6 +41,7 @@
 </head>
 <body>
   <main>
+    <p><button id="language" type="button" lang="fr">Français</button></p>
     <h1 id="heading">Choose a patient</h1>
     <p id="intro">These made-up patients from the SMART sandbox work well for a demo. After you choose one, the sandbox
       asks you to sign in as that patient. Select <strong>Login</strong> there; the password is already filled in.</p>
@@ -55,6 +56,7 @@
       <p><a href="./">Back to GivenAt</a></p>
     </div>
   </main>
+  <script src="./i18n.js?v=952cfa72ac"></script>
   <script>
     // Patient standalone launch against the SMART Health IT R4 sandbox.
     // Choosing a name only tells the sandbox which patient to offer on its own
@@ -95,7 +97,7 @@
     function authorize(patientId) {
       setBusy(true);
       byId("error").textContent = "";
-      byId("heading").textContent = "Starting sign-in…";
+      byId("heading").textContent = T("Starting sign-in…");
       return FHIR.oauth2.authorize({
         // Public client. The sandbox does not require a registered secret.
         clientId: "my_web_app",
@@ -107,7 +109,7 @@
         iss: sandboxIss(patientId)
       }).catch(function (error) {
         setBusy(false);
-        byId("heading").textContent = "Could not start sign-in";
+        byId("heading").textContent = T("Could not start sign-in");
         byId("error").textContent = error.message || String(error);
       });
     }
@@ -129,7 +131,7 @@
 
     if (new URLSearchParams(location.search).has("iss")) {
       // The SMART Launcher started this page and already chose the server.
-      byId("intro").textContent = "You are leaving this page for the SMART sandbox.";
+      byId("intro").textContent = T("You are leaving this page for the SMART sandbox.");
       authorize("");
     } else {
       byId("chooser").hidden = false;
@@ -141,7 +143,7 @@
     window.addEventListener("pageshow", function (event) {
       if (!event.persisted) return;
       setBusy(false);
-      byId("heading").textContent = "Choose a patient";
+      byId("heading").textContent = T("Choose a patient");
     });
   </script>
 </body>

@@ -85,6 +85,8 @@
     }
     .brand .tagline { margin: 0; color: var(--text-primary); }
 
+    #language { margin-top: 0.75rem; }
+
     /* The logo's own colors in light mode, lighter ones in dark mode. */
     .logo { display: block; width: 13rem; max-width: 100%; height: auto; color: var(--brand-primary); }
     .logo-ink { fill: var(--text-primary); }
@@ -425,6 +427,7 @@
         <svg class="logo" viewBox="0 0 345 96" role="img" aria-label="GivenAt"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="currentColor" stroke-width="7"><circle cx="48" cy="48" r="16"/><path d="M64 33V50a10 10 0 0 0 20 0V48A36 36 0 1 0 69 77.2"/></g><path stroke="currentColor" stroke-width="5" d="M48 40.5V48L53.5 51.5"/></g><path class="logo-ink" d="M134.62 40.16Q133.52 38.13 131.46 37.06Q129.4 35.98 126.62 35.98Q121.81 35.98 118.91 39.14Q116.01 42.31 116.01 47.58Q116.01 53.21 119.05 56.37Q122.1 59.53 127.43 59.53Q131.09 59.53 133.61 57.68Q136.13 55.82 137.29 52.34H124.71V45.03H146.28V54.25Q145.18 57.97 142.54 61.16Q139.9 64.35 135.84 66.32Q131.78 68.29 126.68 68.29Q120.65 68.29 115.92 65.65Q111.19 63.01 108.55 58.31Q105.91 53.62 105.91 47.58Q105.91 41.55 108.55 36.83Q111.19 32.1 115.89 29.46Q120.59 26.82 126.62 26.82Q133.93 26.82 138.94 30.36Q143.96 33.9 145.59 40.16ZM150.26 26.94Q150.26 24.62 151.92 23.08Q153.57 21.54 156.18 21.54Q158.73 21.54 160.38 23.08Q162.04 24.62 162.04 26.94Q162.04 29.2 160.38 30.73Q158.73 32.27 156.18 32.27Q153.57 32.27 151.92 30.73Q150.26 29.2 150.26 26.94ZM161.11 35.64V68H151.19V35.64ZM182.26 58.72 189.28 35.64H199.83L188.35 68H176.11L164.63 35.64H175.24ZM233.74 54.2H211.3Q211.53 57.21 213.24 58.81Q214.95 60.4 217.45 60.4Q221.16 60.4 222.61 57.27H233.16Q232.35 60.46 230.24 63.01Q228.12 65.56 224.93 67.01Q221.74 68.46 217.79 68.46Q213.04 68.46 209.33 66.43Q205.61 64.4 203.53 60.63Q201.44 56.86 201.44 51.82Q201.44 46.77 203.5 43Q205.56 39.23 209.27 37.2Q212.98 35.17 217.79 35.17Q222.49 35.17 226.15 37.14Q229.8 39.12 231.86 42.77Q233.92 46.42 233.92 51.3Q233.92 52.69 233.74 54.2ZM223.77 48.69Q223.77 46.13 222.03 44.63Q220.29 43.12 217.68 43.12Q215.18 43.12 213.47 44.57Q211.76 46.02 211.36 48.69ZM270.73 49.09V68H260.87V50.43Q260.87 47.18 259.19 45.38Q257.5 43.58 254.66 43.58Q251.82 43.58 250.14 45.38Q248.46 47.18 248.46 50.43V68H238.54V35.64H248.46V39.93Q249.96 37.78 252.52 36.53Q255.07 35.29 258.26 35.29Q263.94 35.29 267.34 38.97Q270.73 42.65 270.73 49.09Z"/><path fill="currentColor" d="M302.38 60.81H287.18L284.74 68H274.36L289.09 27.28H300.58L315.31 68H304.81ZM299.82 53.15 294.78 38.25 289.79 53.15ZM337.21 59.59V68H332.17Q326.77 68 323.76 65.36Q320.74 62.72 320.74 56.75V43.87H316.8V35.64H320.74V27.75H330.66V35.64H337.16V43.87H330.66V56.86Q330.66 58.31 331.36 58.95Q332.05 59.59 333.68 59.59Z"/></svg>
       </h1>
       <p class="tagline">Medications, notes, and schedules, shared.</p>
+      <button id="language" class="small" type="button" lang="fr">Français</button>
     </header>
 
     <section id="signed-out" aria-labelledby="welcome-heading">
@@ -718,8 +721,9 @@
   <!-- Browsers keep old copies of these files. The value after ?v= must change
        whenever the file changes, or a new page can run with an old script. It is
        the start of the file's SHA-256 hash. -->
-  <script src="./caregiver.js?v=3d5e2d538e"></script>
-  <script src="./share.js?v=b12cf3b9d8"></script>
+  <script src="./i18n.js?v=952cfa72ac"></script>
+  <script src="./caregiver.js?v=50c0e795ab"></script>
+  <script src="./share.js?v=b7e748b88a"></script>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth =
@@ -750,29 +754,26 @@
         document.getElementById("signed-out").hidden = false;
         if (cameBackFromAuth) {
           showError(
-            "We could not sign in or load the patient record. Please try signing in again."
+            T("We could not sign in or load the patient record. Please try signing in again.")
           );
         }
       });
 
     // "Sign out" keeps all entries.
     document.getElementById("end-shift").addEventListener("click", function () {
-      setLeaving(true, "Signing out…");
+      setLeaving(true, T("Signing out…"));
       CareApp.endShift().then(leave, leave);
     });
 
     // "Reset demo" deletes every caregiver's entries, then signs out.
     document.getElementById("reset-demo").addEventListener("click", function () {
       if (!confirm(
-        "Reset the demo? This clears EVERY caregiver's entries for this patient: all doses, " +
-        "reminder times, shifts, and notes, not just yours. It also turns off summary links made on this device and removes all names from the " +
-        "\"Who are you?\" list on this device. It cannot be undone."
+        T("Reset the demo? This clears EVERY caregiver's entries for this patient: all doses, reminder times, shifts, and notes, not just yours. It also turns off summary links made on this device and removes all names from the \"Who are you?\" list on this device. It cannot be undone.")
       )) return;
 
-      setLeaving(true, "Deleting every caregiver's entries…");
+      setLeaving(true, T("Deleting every caregiver's entries…"));
       ShareApp.stopAll().then(CareApp.resetDemo).then(leave, function () {
-        setLeaving(false, "Something could not be deleted or turned off, so you are still signed in. " +
-          "Check your connection and try Reset demo again, or sign out without deleting.");
+        setLeaving(false, T("Something could not be deleted or turned off, so you are still signed in. Check your connection and try Reset demo again, or sign out without deleting."));
       });
     });
 
@@ -839,7 +840,7 @@
           })
           .catch(function () {
             showError(
-              "Patient information loaded, but recent results could not be retrieved. Please try again later."
+              T("Patient information loaded, but recent results could not be retrieved. Please try again later.")
             );
           })
           .then(function () {
@@ -892,7 +893,7 @@
           var name = (item.code && (item.code.text ||
             (item.code.coding || []).map(function (coding) {
               return coding.display;
-            }).filter(Boolean)[0])) || "Unnamed condition";
+            }).filter(Boolean)[0])) || T("Unnamed condition");
           var clinical = codeOf(item.clinicalStatus);
           var isPast = ["resolved", "inactive", "remission"].indexOf(clinical) >= 0;
           if (seen[name + "|" + clinical]) return;
@@ -900,21 +901,21 @@
           (isPast ? past : current).push({
             name: name,
             status: clinical
-              ? clinical.charAt(0).toUpperCase() + clinical.slice(1)
-              : "Status not recorded"
+              ? T(clinical.charAt(0).toUpperCase() + clinical.slice(1))
+              : T("Status not recorded")
           });
         });
 
         var more = ((bundle && bundle.link) || []).some(function (link) {
           return link.relation === "next";
         });
-        status.textContent = more ? "Showing the first 200 condition records."
-          : current.length ? "" : "No current conditions are recorded.";
+        status.textContent = more ? T("Showing the first 200 condition records.")
+          : current.length ? "" : T("No current conditions are recorded.");
         renderConditions("conditions", current);
         renderConditions("past-conditions-list", past);
         document.getElementById("past-conditions").hidden = past.length === 0;
       }).catch(function () {
-        status.textContent = "Health conditions could not be loaded. Please try again later.";
+        status.textContent = T("Health conditions could not be loaded. Please try again later.");
       });
     }
 
@@ -944,9 +945,9 @@
     function showPatientIdentity(patient) {
       document.getElementById("patient-name").textContent = formatName(patient);
       document.getElementById("patient-gender").textContent =
-        patient.gender || "Not recorded";
+        patient.gender ? T(patient.gender) : T("Not recorded");
       document.getElementById("patient-birth-date").textContent =
-        formatDate(patient.birthDate) || "Not recorded";
+        formatDate(patient.birthDate) || T("Not recorded");
       document.getElementById("patient-age").textContent =
         formatAge(patient.birthDate);
     }
@@ -1062,7 +1063,7 @@
 
     function renderQuantityRow(elementId, observation, quantity) {
       var node = document.getElementById(elementId);
-      node.textContent = quantity ? formatQuantity(quantity) : "Not recorded";
+      node.textContent = quantity ? formatQuantity(quantity) : T("Not recorded");
 
       if (observation) appendDate(node, observation);
     }
@@ -1074,7 +1075,7 @@
       var node = document.getElementById("blood-pressure-value");
 
       if (!systolic || !diastolic) {
-        node.textContent = "Not recorded";
+        node.textContent = T("Not recorded");
       } else if (systolic.unit && systolic.unit === diastolic.unit) {
         node.textContent =
           formatNumber(systolic.value) + "/" +
@@ -1100,7 +1101,7 @@
 
       var date = document.createElement("span");
       date.className = "result-date";
-      date.textContent = "Recorded " + formatDate(rawDate);
+      date.textContent = T("Recorded {date}", { date: formatDate(rawDate) });
       node.appendChild(date);
     }
 
@@ -1109,7 +1110,7 @@
     function formatNumber(value) {
       var number = Number(value);
       return Number.isFinite(number)
-        ? String(Number(number.toFixed(2))) : String(value);
+        ? String(Number(number.toFixed(2))).replace(".", I18n.french ? "," : ".") : String(value);
     }
 
     function formatQuantity(quantity) {
@@ -1128,14 +1129,14 @@
         return item && item.use === "usual";
       })[0] || names.filter(Boolean)[0];
 
-      if (!name) return "Not recorded";
+      if (!name) return T("Not recorded");
       if (name.text) return name.text;
 
       var given = Array.isArray(name.given)
         ? name.given.filter(Boolean).join(" ") : "";
       var family = typeof name.family === "string" ? name.family : "";
 
-      return (given + " " + family).trim() || "Not recorded";
+      return (given + " " + family).trim() || T("Not recorded");
     }
 
     function formatDate(value) {
@@ -1146,11 +1147,11 @@
 
       var date = new Date(value);
       return Number.isNaN(date.getTime())
-        ? "" : date.toLocaleDateString();
+        ? "" : date.toLocaleDateString(I18n.locale);
     }
 
     function formatAge(birthDate) {
-      if (!birthDate) return "Not recorded";
+      if (!birthDate) return T("Not recorded");
 
       var parts = String(birthDate).split("-");
       var year = Number(parts[0]);
@@ -1160,7 +1161,7 @@
       if (!Number.isFinite(year) ||
           !Number.isFinite(month) ||
           !Number.isFinite(day)) {
-        return "Not recorded";
+        return T("Not recorded");
       }
 
       var today = new Date();
@@ -1171,7 +1172,7 @@
         age -= 1;
       }
 
-      return age >= 0 ? age + " years" : "Not recorded";
+      return age >= 0 ? T("{n} years", { n: age }) : T("Not recorded");
     }
 
     // Encodes a string or byte array using URL-safe Base64.
