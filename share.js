@@ -7,17 +7,20 @@
 //                encrypted copy. The key is in the link, not on the server.
 //   3. stop()    turns the link off. It also expires by itself.
 //
+// The link is remembered in this browser, for the person who made it, so they
+// can show it again or stop it after closing the page.
+//
 // Uses helpers defined in index.html (formatName, formatQuantity, and others).
 var ShareApp = (function () {
   var API = "https://api.vaxx.link/api/shl";
   var VIEWER = "https://viewer.tcpdev.org/#";
   var JOSE = "https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm";
-  var LINK_HOURS = 24;
+  var LINK_HOURS = 72;
 
   var client = null;
   var patient = null;
   var sections = null;   // what the last review found
-  var active = null;     // { id, token } of the link that is on
+  var active = null;     // the link that is on: { id, token, url, passcode, expires }
 
   function byId(id) { return document.getElementById(id); }
 
@@ -82,8 +85,9 @@ var ShareApp = (function () {
           (item.reaction || []).forEach(function (reaction) {
             (reaction.manifestation || []).forEach(function (sign) { reactions.push(nameOf(sign)); });
           });
+          var about = [item.type || "", reactions.length ? "reaction: " + reactions.join(", ") : ""].filter(Boolean);
           return {
-            text: nameOf(item.code) + (reactions.length ? " (reaction: " + reactions.join(", ") + ")" : ""),
+            text: nameOf(item.code) + (about.length ? " (" + about.join("; ") + ")" : ""),
             resource: item
           };
         }));
@@ -141,6 +145,43 @@ var ShareApp = (function () {
     });
   }
 
+  // ---------- Remembering the link ----------
+
+  function storePrefix() { return "givenat-share:" + client.patient.id + ":"; }
+
+  function remember(link) {
+    active = link;
+    try {
+      if (link) localStorage.setItem(storePrefix() + CareApp.personTag(), JSON.stringify(link));
+      else localStorage.removeItem(storePrefix() + CareApp.personTag());
+    } catch (error) {}
+  }
+
+  // Shows this person's link again if it is still on.
+  function restore() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(storePrefix() + CareApp.personTag())); } catch (error) {}
+    if (!saved) return;
+    if (!(saved.expires > Date.now())) { remember(null); return; }
+    active = saved;
+    showLink(saved);
+    say("You are sharing a summary. It shows the record as it was when you made the link.");
+  }
+
+  // For "Reset demo": turns off every link made on this device for this patient.
+  function stopAll() {
+    var keys = [];
+    try {
+      keys = Object.keys(localStorage).filter(function (key) { return key.indexOf(storePrefix()) === 0; });
+    } catch (error) {}
+    return Promise.all(keys.map(function (key) {
+      var link = null;
+      try { link = JSON.parse(localStorage.getItem(key)); } catch (error) {}
+      var off = link && link.expires > Date.now() ? turnOff(link) : Promise.resolve();
+      return off.then(function () { localStorage.removeItem(key); });
+    })).then(function () { active = null; });
+  }
+
   // ---------- Step 1: review ----------
 
   function review() {
@@ -152,7 +193,7 @@ var ShareApp = (function () {
 
     var parts = [
       { key: "medications", title: "Medications", code: "10160-0", load: loadMedications },
-      { key: "allergies", title: "Allergies", code: "48765-2", load: function () { return loadAllergies(id); } },
+      { key: "allergies", title: "Allergies and intolerances", code: "48765-2", load: function () { return loadAllergies(id); } },
       { key: "conditions", title: "Health conditions", code: "11450-4", load: function () { return loadConditionsToShare(id); } },
       { key: "results", title: "Recent results", code: "30954-2", load: loadResults }
     ];
@@ -165,7 +206,8 @@ var ShareApp = (function () {
     })).then(function () {
       sections = parts;
       drawReview();
-      say("Check the list below, then create your link.");
+      say("Check the list below, then create your link." +
+        (active ? " Your current link stops working when you create a new one." : ""));
       byId("share-review-heading").focus();
     }).catch(function (error) {
       sections = null;
@@ -313,7 +355,7 @@ var ShareApp = (function () {
     var made = null;
     try {
       if (active) await turnOff(active);   // only one link at a time
-      active = null;
+      remember(null);
       byId("share-result").hidden = true;
 
       var jose = await import(JOSE);
@@ -337,14 +379,18 @@ var ShareApp = (function () {
         body: encrypted
       });
 
-      active = made;
-      showLink(VIEWER + "shlink:/" + base64url(JSON.stringify({
+      made.url = VIEWER + "shlink:/" + base64url(JSON.stringify({
         url: API + "/" + made.id,
         key: base64url(key),
         exp: expires,
         flag: "P",
         label: "Patient Health Summary"
-      })), passcode, new Date(expires * 1000));
+      }));
+      made.passcode = passcode;
+      made.expires = expires * 1000;
+      remember(made);
+      showLink(made);
+      byId("share-result-heading").focus();
       say("Your link is ready.");
     } catch (error) {
       if (made && !active) turnOff(made).catch(function () {});
@@ -355,19 +401,18 @@ var ShareApp = (function () {
     }
   }
 
-  function showLink(url, passcode, expires) {
+  function showLink(link) {
     byId("share-review").hidden = true;
-    byId("share-passcode").textContent = passcode;
-    byId("share-expires").textContent = expires.toLocaleString([], {
+    byId("share-passcode").textContent = link.passcode;
+    byId("share-expires").textContent = new Date(link.expires).toLocaleString([], {
       weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
     });
-    byId("share-link").value = url;
-    byId("share-open").href = url;
+    byId("share-link").value = link.url;
+    byId("share-open").href = link.url;
     var qr = byId("qr");
     qr.textContent = "";
-    new QRCode(qr, { text: url, width: 264, height: 264, correctLevel: QRCode.CorrectLevel.L });
+    new QRCode(qr, { text: link.url, width: 264, height: 264, correctLevel: QRCode.CorrectLevel.L });
     byId("share-result").hidden = false;
-    byId("share-result-heading").focus();
   }
 
   // ---------- Step 3: stop ----------
@@ -385,7 +430,7 @@ var ShareApp = (function () {
     button.disabled = true;
     say("Turning the link off…");
     turnOff(active).then(function () {
-      active = null;
+      remember(null);
       byId("share-result").hidden = true;
       byId("qr").textContent = "";
       byId("share-link").value = "";
@@ -403,7 +448,8 @@ var ShareApp = (function () {
     byId("share").addEventListener("click", review);
     byId("share-create").addEventListener("click", create);
     byId("share-stop").addEventListener("click", stop);
+    restore();
   }
 
-  return { start: start };
+  return { start: start, stopAll: stopAll };
 })();

@@ -2129,10 +2129,12 @@ var CareApp = (function () {
     });
   }
 
+  function personTag() { return person ? person.tag : ""; }
+
   function isPatient() { return !!person && !!person.self; }
 
   return {
-    currentMedications: currentMedications, isPatient: isPatient,
+    currentMedications: currentMedications, isPatient: isPatient, personTag: personTag,
     choosePerson: choosePerson, cleanUp: cleanUp, start: start,
     endShift: endShift, resetDemo: resetDemo
   };

@@ -550,8 +550,8 @@
 
       <section class="panel" aria-labelledby="share-heading">
         <h2 id="share-heading">Share health summary</h2>
-        <p class="muted">Going to a visit? Share your current medications, allergies, health
-          conditions, and recent results instead of writing them on a form again. The clinic
+        <p class="muted">Going to a visit? Share your current medications, allergies and
+          intolerances, health conditions, and recent results instead of writing them on a form again. The clinic
           scans a QR code to open them.</p>
         <button id="share" type="button">Review what to share</button>
         <p id="share-status" class="muted" role="status" aria-live="polite"></p>
@@ -571,8 +571,8 @@
           <p>Passcode: <strong id="share-passcode" class="passcode"></strong><br>
             They need it to open the summary. Tell them only when you want them to.</p>
           <div id="qr" role="img" aria-label="QR code for the health summary"></div>
-          <p>Works until <strong id="share-expires"></strong>, or until you stop sharing. Leaving this
-            page does not turn it off, and you can only stop it from here.</p>
+          <p>Works until <strong id="share-expires"></strong> (3 days), or until you stop sharing. It
+            stays on if you close this page. Come back here on this device to show it again or stop it.</p>
           <div class="actions">
             <a id="share-open" class="button-link" target="_blank" rel="noopener noreferrer">See what the clinic sees</a>
             <button id="share-stop" class="small danger" type="button">Stop sharing</button>
@@ -718,8 +718,8 @@
   <!-- Browsers keep old copies of these files. The value after ?v= must change
        whenever the file changes, or a new page can run with an old script. It is
        the start of the file's SHA-256 hash. -->
-  <script src="./caregiver.js?v=ae852e979b"></script>
-  <script src="./share.js?v=4403bf306d"></script>
+  <script src="./caregiver.js?v=3d5e2d538e"></script>
+  <script src="./share.js?v=b12cf3b9d8"></script>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth =
@@ -765,13 +765,13 @@
     document.getElementById("reset-demo").addEventListener("click", function () {
       if (!confirm(
         "Reset the demo? This clears EVERY caregiver's entries for this patient: all doses, " +
-        "reminder times, shifts, and notes, not just yours. It also removes all names from the " +
+        "reminder times, shifts, and notes, not just yours. It also turns off summary links made on this device and removes all names from the " +
         "\"Who are you?\" list on this device. It cannot be undone."
       )) return;
 
       setLeaving(true, "Deleting every caregiver's entries…");
-      CareApp.resetDemo().then(leave, function () {
-        setLeaving(false, "Some entries could not be deleted, so you are still signed in. " +
+      ShareApp.stopAll().then(CareApp.resetDemo).then(leave, function () {
+        setLeaving(false, "Something could not be deleted or turned off, so you are still signed in. " +
           "Check your connection and try Reset demo again, or sign out without deleting.");
       });
     });
