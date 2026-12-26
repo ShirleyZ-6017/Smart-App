@@ -715,8 +715,11 @@
     </dialog>
   </main>
 
-  <script src="./caregiver.js"></script>
-  <script src="./share.js"></script>
+  <!-- Browsers keep old copies of these files. The value after ?v= must change
+       whenever the file changes, or a new page can run with an old script. It is
+       the start of the file's SHA-256 hash. -->
+  <script src="./caregiver.js?v=ae852e979b"></script>
+  <script src="./share.js?v=4403bf306d"></script>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth =
