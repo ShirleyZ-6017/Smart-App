@@ -180,8 +180,19 @@ var CareApp = (function () {
         resolve(true);
       }
 
-      function draw() {
+      // The patient is one choice, not a name in the list.
+      byId("person-self").addEventListener("click", function () {
         var people = loadPeople();
+        var self = people.filter(function (item) { return item.self; })[0];
+        if (!self) {
+          self = { name: "Patient (self)", tag: crypto.randomUUID(), self: true };
+          savePeople(people.concat(self));
+        }
+        pick(self);
+      });
+
+      function draw() {
+        var people = loadPeople().filter(function (item) { return !item.self; });
         var list = byId("person-list");
         list.textContent = "";
         people.forEach(function (item) {
@@ -216,7 +227,7 @@ var CareApp = (function () {
         }
         var people = loadPeople();
         var match = people.filter(function (item) {
-          return item.name.toLowerCase() === name.toLowerCase();
+          return !item.self && item.name.toLowerCase() === name.toLowerCase();
         })[0];
         if (!match) {
           match = { name: name, tag: crypto.randomUUID() };
@@ -250,6 +261,12 @@ var CareApp = (function () {
 
   function owned(kind, value) {
     return identifier(kind, value).concat({ system: ID_SYSTEM + "owner", value: person.tag });
+  }
+
+  // Who recorded something. The patient is also linked to their own record.
+  function personReference() {
+    return person.self
+      ? { reference: "Patient/" + patientId, display: person.name } : { display: person.name };
   }
 
   function patientReference() { return { reference: "Patient/" + patientId }; }
@@ -434,6 +451,7 @@ var CareApp = (function () {
     var dosages = resource.dosage || resource.dosageInstruction || [];
     return {
       key: resource.resourceType + "/" + resource.id,
+      resource: resource,
       type: resource.resourceType,
       name: medName(resource, all),
       concept: resource.medicationCodeableConcept,
@@ -862,7 +880,7 @@ var CareApp = (function () {
         // FHIR requires a time here. For a skipped dose it is when that was
         // recorded, not when anything was given.
         effectiveDateTime: (givenAt || new Date()).toISOString(),
-        performer: [{ actor: { display: person.name } }]
+        performer: [{ actor: personReference() }]
       };
       if (reason) resource.statusReason = [reason];
       if (med.concept) {
@@ -1798,7 +1816,7 @@ var CareApp = (function () {
       status: "completed",
       subject: patientReference(),
       sent: new Date().toISOString(),
-      sender: { display: person.name },
+      sender: personReference(),
       payload: [{ contentString: text }]
     }).then(function (saved) {
       data.notes = data.notes.concat(saved);
@@ -2051,8 +2069,8 @@ var CareApp = (function () {
     client = signedInClient;
     patientId = client.patient.id;
 
-    byId("person-name").textContent = person.name;
-    byId("shift-name").value = person.name;
+    byId("person-name").textContent = person.self ? "the patient" : person.name;
+    byId("shift-name").value = person.self ? "" : person.name;
     byId("switch-person").addEventListener("click", switchPerson);
     shiftStart = timePicker("Start");
     shiftEnd = timePicker("End");
@@ -2089,7 +2107,32 @@ var CareApp = (function () {
     return refresh();
   }
 
+  // For the shared summary: a fresh list, with the dose as text.
+  function currentMedications() {
+    return loadMeds().then(function (meds) {
+      meds.forEach(function (med) {
+        med.dose = doseText(med);
+        // Viewers often show only the dosage text and drop the amount, so the
+        // text that is shared says both. The structured amount stays as it is.
+        var field = med.resource.dosage ? "dosage" : "dosageInstruction";
+        if (!med.dosages.length) return;
+        med.resource = Object.assign({}, med.resource);
+        med.resource[field] = med.dosages.map(function (dosage) {
+          var one = { dosages: [dosage] };
+          var parts = [doseText(one), dosage.text ? "" : frequencyText(one)].filter(function (part) {
+            return part && part !== "Not recorded";
+          });
+          return parts.length ? Object.assign({}, dosage, { text: parts.join(" · ") }) : dosage;
+        });
+      });
+      return meds;
+    });
+  }
+
+  function isPatient() { return !!person && !!person.self; }
+
   return {
+    currentMedications: currentMedications, isPatient: isPatient,
     choosePerson: choosePerson, cleanUp: cleanUp, start: start,
     endShift: endShift, resetDemo: resetDemo
   };
