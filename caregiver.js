@@ -31,7 +31,7 @@ var CareApp = (function () {
   var KEEP_REMINDERS = 7 * 24 * HOUR; // reminder times, after their last update
   var RECENT_DOSES = 24 * HOUR;      // what "the last 24 hours" means for doses
   var SIGN_IN_WAIT = 10 * 1000;     // longest sign-in waits for that cleanup
-  var SIGN_OUT_WAIT = 5 * 1000;     // longest "End my shift" waits for the server
+  var SIGN_OUT_WAIT = 5 * 1000;     // longest "Sign out" waits for the server
   var PAGE_SIZE = 200;
 
   var client = null;
@@ -1942,7 +1942,7 @@ var CareApp = (function () {
     return (sessionRequest || Promise.resolve()).catch(function () {});
   }
 
-  // "End my shift": removes only this sign-in's Task and keeps every entry.
+  // "Sign out": removes only this sign-in's Task and keeps every entry.
   // Never blocks leaving: a Task left behind is cleaned up after 24 hours.
   function endShift() {
     if (!client) return Promise.resolve();

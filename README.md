@@ -98,7 +98,7 @@ The server may grant fewer scopes than the app asks for. If a request is refused
 ## Requirement 5: Responsible development
 
 - **Synthetic data:** All patient data comes from the SMART Health IT sandbox and is synthetic. Caregivers are told to use made-up names.
-- **Secret protection:** The app is a public client, so there is no client secret. No tokens or passwords are in this repository. The access token is kept in the browser's session storage and is cleared when the shift ends.
+- **Secret protection:** The app is a public client, so there is no client secret. No tokens or passwords are in this repository. The access token is kept in the browser's session storage and is cleared when the person signs out.
 - **Limitations:** Caregivers choose a name without a password, so names are not verified. Entries are saved on a public test server. The shared summary is encrypted, but it is stored on a public demo service. Two people saving the same dose at the same moment could both be recorded. The app is a demo and is not for real care.
 
 ## Requirement 6: Kill the Clipboard
@@ -186,9 +186,9 @@ Caregivers can only undo, remove, or change what they added themselves: doses, r
 
 This is a rule in the app, not security. The public test server itself lets anyone edit its data.
 
-### Ending a shift, resetting, and cleanup
+### Signing out, resetting, and cleanup
 
-- **End my shift** (**Sign out** for the patient) signs out and keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
+- **Sign out** keeps every entry. It removes only the record that this person was signed in. On the same device, they can sign in again, pick their name, and change their own entries.
 - **Reset demo** asks first, then deletes **every** caregiver's doses, reminder times, shifts, and notes for this patient, removes all names from the "Who are you?" list on that device, and signs out. Lists on other devices are not changed. If something cannot be deleted, the person stays signed in and can try again. Other people who have the app open stay signed in and may see deleted entries for up to 2 minutes.
 - **Automatic cleanup** runs after someone picks their name, before anything loads. It deletes notes and sign-in records last updated over 24 hours ago, doses last updated over 48 hours ago, shifts that ended over 24 hours ago, and reminder times last updated over 7 days ago. If it fails, sign-in continues.
 
@@ -261,6 +261,6 @@ These URLs assume a project site with the default domain. A repository named `<o
 
 ## Patient sign-in
 
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, end your shift and sign in again, or the new requests may be rejected.
+`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, sign out and sign in again, or the new requests may be rejected.
 
 See also [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html) and [SMART Health Links](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html).

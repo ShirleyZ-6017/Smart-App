@@ -666,10 +666,10 @@
 
       <section class="panel" aria-labelledby="leave-heading">
         <h2 id="leave-heading">Finished?</h2>
-        <p id="leave-text">Ending your shift signs you out and keeps everyone's entries. Come back on this
-          device and pick your name to change yours.</p>
+        <p>Signing out keeps everyone's entries. Come back on this device and choose who you
+          are to change yours.</p>
         <div class="actions">
-          <button id="end-shift" type="button">End my shift</button>
+          <button id="end-shift" type="button">Sign out</button>
           <button id="reset-demo" class="small danger" type="button">Reset demo</button>
         </div>
         <p id="leave-status" role="status" aria-live="polite"></p>
@@ -752,7 +752,7 @@
         }
       });
 
-    // "End my shift" signs out and keeps all entries.
+    // "Sign out" keeps all entries.
     document.getElementById("end-shift").addEventListener("click", function () {
       setLeaving(true, "Signing out…");
       CareApp.endShift().then(leave, leave);
@@ -828,12 +828,6 @@
         CareApp.start(client);
         ShareApp.start(client, patient);
         document.getElementById("visit-card").hidden = !CareApp.isPatient();
-        if (CareApp.isPatient()) {
-          document.getElementById("end-shift").textContent = "Sign out";
-          document.getElementById("leave-text").textContent =
-            "Signing out keeps everyone's entries. Come back on this device and choose " +
-            "\"I'm the patient\" to change yours.";
-        }
         loadConditions(client, client.patient.id);
 
         return searchPatientObservations(client, client.patient.id)
