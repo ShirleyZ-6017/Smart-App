@@ -11,14 +11,14 @@ GivenAt is a SMART on FHIR app for people who take several medications, and for 
 - **Launch mode:** Patient standalone launch.
 - **Settings to enter:** None. The client ID (`my_web_app`), scopes, and FHIR server URL are already set in `launch.html`.
 
-1. Open the first URL and select **Sign in**.
-2. On the sandbox sign-in page, choose the patient **Mr. Abdul Koepp** and sign in. Keep the password the page fills in; if it is empty, any text works.
+1. Open the first URL and select **Sign in**. GivenAt lists 12 suggested sandbox patients. Choose **Ms. Christin Stiedemann**, the first one. She has medications, allergies, conditions, and results.
+2. On the sandbox sign-in page, she is already selected. Select **Login**. Keep the password the page fills in; if it is empty, any text works.
 3. Approve the access request. The sandbox sends you back to the app.
 4. On **Who are you?**, select **I'm the patient**. To try it as a caregiver, enter a made-up name and select **Continue**.
 
 **A successful launch shows:** the Medications tab, with "You are the patient" (or your caregiver name) at the top and the message "Updated at [time]". The Patient tab shows the patient's name, conditions, and recent results.
 
-The sandbox is public and its patient list can change. If that patient is missing, use the [patient picker](https://shirleyz-6017.github.io/Smart-App/launch/launch.html) to choose another.
+The sandbox is public and its patients can change. If she is missing, choose anyone else on the list. Mr. Abdul Koepp has no allergies recorded.
 
 If the patient has no scheduled doses, select **Set times** on a medication, save a time, and the dose appears under **Today's doses**.
 
@@ -79,10 +79,11 @@ The app uses the `fhirclient` JavaScript library, version 3.0.1.
 | `patient/AllergyIntolerance.read` | Allergies in the shared summary |
 | `patient/Immunization.read` | Left from the starter app. Not used in this version. |
 
-1. `launch.html` calls `FHIR.oauth2.authorize()`. The library reads the server's SMART configuration and sends the browser to the authorization server.
-2. The user signs in and approves access. The server sends the browser back to `index.html` with a one-time authorization code.
-3. `index.html` calls `FHIR.oauth2.ready()`. The library exchanges the code for an access token and returns a client.
-4. The client sends the access token with each FHIR request.
+1. `launch.html` lists 12 suggested sandbox patients. The chosen patient's ID goes into the launch options, so the sandbox offers that patient on its sign-in page.
+2. `launch.html` calls `FHIR.oauth2.authorize()`. The library reads the server's SMART configuration and sends the browser to the authorization server.
+3. The user signs in and approves access. The server sends the browser back to `index.html` with a one-time authorization code.
+4. `index.html` calls `FHIR.oauth2.ready()`. The library exchanges the code for an access token and returns a client.
+5. The client sends the access token with each FHIR request.
 
 The server may grant fewer scopes than the app asks for. If a request is refused, that part of the page shows an error message.
 
@@ -239,8 +240,8 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 | `share.js` | Reviewing, creating, and stopping the shared health summary. |
 | `docs/` | Pictures for this README. |
 | `favicon.svg` | Browser tab icon, from the GivenAt logo. The full logo is in the header of `index.html`. |
-| `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
-| `launch/launch.html` | Optional sign-in that lets you pick any sandbox patient. |
+| `launch.html` | Lists 12 suggested sandbox patients, then starts the patient standalone launch with `FHIR.oauth2.authorize()`. |
+| `launch/launch.html` | Older sign-in page from the starter app that uses the sandbox's separate patient browser. |
 | `health.html` | Static hosting smoke check. |
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
 | `README.md` | Publishing instructions and how to sign in. |
@@ -249,7 +250,7 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 
 1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html` and sign in as a patient. Approve the access request, then choose who you are. The app opens `index.html` and shows the patient.
+3. After deployment, open `launch.html`, choose a patient, and sign in. Approve the access request, then choose who you are. The app opens `index.html` and shows the patient.
 
 **After changing `caregiver.js` or `share.js`**, update the value after `?v=` for that file in `index.html`. Use the first 10 characters of `sha256sum caregiver.js` or `sha256sum share.js`. Otherwise browsers may run an old copy with the new page, and sign-in can fail.
 
@@ -258,12 +259,11 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 | App, after sign-in | `https://<owner>.github.io/<repo>/` |
 | Health check | `https://<owner>.github.io/<repo>/health.html` |
 | Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
-| Pick any patient | `https://<owner>.github.io/<repo>/launch/launch.html` |
 
 These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 ## Patient sign-in
 
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, sign out and sign in again, or the new requests may be rejected.
+`launch.html` lets the user choose a suggested sandbox patient, or use the sandbox's own list, then starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The requested scopes cover the resources in [FHIR data](#fhir-data). After any scope change, sign out and sign in again, or the new requests may be rejected.
 
 See also [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html) and [SMART Health Links](https://hl7.org/fhir/uv/smart-health-cards-and-links/links-specification.html).
