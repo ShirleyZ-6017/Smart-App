@@ -100,9 +100,9 @@ var CareApp = (function () {
   }
 
   function showTime(date) {
-    var text = date.toLocaleTimeString(I18n.locale, { hour: "numeric", minute: "2-digit" });
-    // French writes "8 h 05". Non-breaking spaces keep that on one line.
-    return I18n.french ? text.replace(/ /g, "\u00a0") : text;
+    return date.toLocaleTimeString(I18n.locale, {
+      hour: I18n.french ? "2-digit" : "numeric", minute: "2-digit"   // 08:05 in French
+    });
   }
 
   function showDay(date) {
@@ -297,7 +297,7 @@ var CareApp = (function () {
     // French uses the 24-hour clock, so it has no AM/PM menu.
     var hours = [["", T("Hour")]];
     for (var i = I18n.french ? 0 : 1; i <= (I18n.french ? 23 : 12); i += 1) {
-      hours.push([String(i), I18n.french ? i + " h" : String(i)]);
+      hours.push([String(i), I18n.french ? pad(i) + " h" : String(i)]);
     }
     var minutes = ["00", "10", "20", "30", "40", "50"];
     // A time already in the record, such as 8:15, is kept rather than changed.
