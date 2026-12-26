@@ -250,6 +250,8 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
 3. After deployment, open `launch.html` and sign in as a patient. Approve the access request, then choose who you are. The app opens `index.html` and shows the patient.
 
+**After changing `caregiver.js` or `share.js`**, update the value after `?v=` for that file in `index.html`. Use the first 10 characters of `sha256sum caregiver.js` or `sha256sum share.js`. Otherwise browsers may run an old copy with the new page, and sign-in can fail.
+
 | Page | Default GitHub Pages URL |
 | --- | --- |
 | App, after sign-in | `https://<owner>.github.io/<repo>/` |
