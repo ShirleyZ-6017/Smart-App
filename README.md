@@ -114,7 +114,7 @@ Patients are intended users of GivenAt. After sign-in they choose **I'm the pati
 4. Scan the QR code with a phone, or select **See what the clinic sees**. Enter the passcode.
 5. Select **Stop sharing**. The link no longer opens. If you do not, it works for 3 days.
 
-The viewer may open in French. Select **EN** at the top right for English.
+The viewer follows the language of the reader's browser, English or French. **EN** or **FR** at the top right switches it.
 
 | The patient shows this | The clinic opens this |
 | --- | --- |
@@ -171,6 +171,12 @@ The patient does not have to remember or rewrite medications, doses, allergies, 
 The app opens on Medications. Who is on duty now is always shown above the tabs.
 
 Caregivers see each other's entries when they sign in to **the same patient**. The page refreshes every minute, or when **Refresh** is pressed.
+
+### English and French
+
+GivenAt opens in French if the browser prefers French, and in English otherwise. The button in the header switches language, and the choice is remembered on that device. The clinic's viewer uses the same browser setting, but switching language in GivenAt does not change it.
+
+Text from the medical record, such as medication names, doses, allergies, and conditions, stays as it was recorded. A wrong translation of those could be dangerous. Notes and names stay as typed. The sandbox's own sign-in pages are in English only. The French is written for Quebec. Health terms such as "prise", "posologie", "aidant", "maladies", and "synthèse" follow the French national health insurance site, [ameli.fr](https://www.ameli.fr/). It was not reviewed by a professional translator.
 
 ### Colors
 
@@ -239,6 +245,7 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 | `caregiver.js` | Medications, reminders, schedule, and notes. |
 | `share.js` | Reviewing, creating, and stopping the shared health summary. |
 | `docs/` | Pictures for this README. |
+| `i18n.js` | French text and the language switch. The English text in the other files is the key. |
 | `favicon.svg` | Browser tab icon, from the GivenAt logo. The full logo is in the header of `index.html`. |
 | `launch.html` | Lists 12 suggested sandbox patients, then starts the patient standalone launch with `FHIR.oauth2.authorize()`. |
 | `launch/launch.html` | Older sign-in page from the starter app that uses the sandbox's separate patient browser. |
@@ -252,7 +259,7 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
 3. After deployment, open `launch.html`, choose a patient, and sign in. Approve the access request, then choose who you are. The app opens `index.html` and shows the patient.
 
-**After changing `caregiver.js` or `share.js`**, update the value after `?v=` for that file in `index.html`. Use the first 10 characters of `sha256sum caregiver.js` or `sha256sum share.js`. Otherwise browsers may run an old copy with the new page, and sign-in can fail.
+**After changing `caregiver.js`, `share.js`, or `i18n.js`**, update the value after `?v=` for that file in `index.html` (and in `launch.html` for `i18n.js`). Use the first 10 characters of `sha256sum` for the file. Otherwise browsers may run an old copy with the new page, and sign-in can fail.
 
 | Page | Default GitHub Pages URL |
 | --- | --- |

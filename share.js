@@ -50,7 +50,7 @@ var ShareApp = (function () {
   function nameOf(concept) {
     return (concept && (concept.text || (concept.coding || []).map(function (coding) {
       return coding.display;
-    }).filter(Boolean)[0])) || "Name not recorded";
+    }).filter(Boolean)[0])) || T("Name not recorded");
   }
 
   // Lists the same thing once, even if the record repeats it.
@@ -72,7 +72,7 @@ var ShareApp = (function () {
         // The name travels with the entry, so the reader needs no second lookup.
         if (!resource.medicationCodeableConcept) resource.medicationCodeableConcept = { text: med.name };
         delete resource.medicationReference;
-        return { text: med.name + " (dose: " + med.dose + ")", resource: resource };
+        return { text: T("{name} (dose: {dose})", { name: med.name, dose: med.dose }), resource: resource };
       }));
     });
   }
@@ -85,7 +85,7 @@ var ShareApp = (function () {
           (item.reaction || []).forEach(function (reaction) {
             (reaction.manifestation || []).forEach(function (sign) { reactions.push(nameOf(sign)); });
           });
-          var about = [item.type || "", reactions.length ? "reaction: " + reactions.join(", ") : ""].filter(Boolean);
+          var about = [item.type ? T(item.type) : "", reactions.length ? T("reaction: {list}", { list: reactions.join(", ") }) : ""].filter(Boolean);
           return {
             text: nameOf(item.code) + (about.length ? " (" + about.join("; ") + ")" : ""),
             resource: item
@@ -119,7 +119,7 @@ var ShareApp = (function () {
       function add(label, code) {
         var item = newestObservation(observations, code);
         var quantity = quantityFromObservation(item);
-        if (quantity) results.push({ text: label + ": " + formatQuantity(quantity) + dated(item), resource: rounded(item) });
+        if (quantity) results.push({ text: T("{label}: {value}", { label: T(label), value: formatQuantity(quantity) + dated(item) }), resource: rounded(item) });
       }
       function dated(item) {
         var date = formatDate(item.effectiveDateTime || item.issued);
@@ -131,8 +131,8 @@ var ShareApp = (function () {
       var diastolic = panel && componentQuantity(panel, "8462-4");
       if (systolic && diastolic) {
         results.push({
-          text: "Blood pressure: " + formatNumber(systolic.value) + "/" + formatNumber(diastolic.value) +
-            " " + systolic.unit + dated(panel),
+          text: T("{label}: {value}", { label: T("Blood pressure"), value: formatNumber(systolic.value) + "/" +
+            formatNumber(diastolic.value) + " " + systolic.unit + dated(panel) }),
           resource: rounded(panel)
         });
       } else {
@@ -165,7 +165,7 @@ var ShareApp = (function () {
     if (!(saved.expires > Date.now())) { remember(null); return; }
     active = saved;
     showLink(saved);
-    say("You are sharing a summary. It shows the record as it was when you made the link.");
+    say(T("You are sharing a summary. It shows the record as it was when you made the link."));
   }
 
   // For "Reset demo": turns off every link made on this device for this patient.
@@ -188,26 +188,26 @@ var ShareApp = (function () {
     var button = byId("share");
     button.disabled = true;
     byId("share-review").hidden = true;
-    say("Loading your summary…");
+    say(T("Loading your summary…"));
     var id = encodeURIComponent(client.patient.id);
 
     var parts = [
-      { key: "medications", title: "Medications", code: "10160-0", load: loadMedications },
-      { key: "allergies", title: "Allergies and intolerances", code: "48765-2", load: function () { return loadAllergies(id); } },
-      { key: "conditions", title: "Health conditions", code: "11450-4", load: function () { return loadConditionsToShare(id); } },
-      { key: "results", title: "Recent results", code: "30954-2", load: loadResults }
+      { key: "medications", title: T("Medications"), code: "10160-0", load: loadMedications },
+      { key: "allergies", title: T("Allergies and intolerances"), code: "48765-2", load: function () { return loadAllergies(id); } },
+      { key: "conditions", title: T("Health conditions"), code: "11450-4", load: function () { return loadConditionsToShare(id); } },
+      { key: "results", title: T("Recent results"), code: "30954-2", load: loadResults }
     ];
 
     return Promise.all(parts.map(function (part) {
       return part.load().then(function (items) { part.items = items; }, function () {
-        throw new Error(part.title + " could not be loaded, so no summary was made. " +
-          "It would look complete when it is not. Please try again later.");
+        throw new Error(T("{part} could not be loaded, so no summary was made. It would look complete when it is not. Please try again later.",
+          { part: part.title }));
       });
     })).then(function () {
       sections = parts;
       drawReview();
-      say("Check the list below, then create your link." +
-        (active ? " Your current link stops working when you create a new one." : ""));
+      say(T("Check the list below, then create your link.") +
+        (active ? " " + T("Your current link stops working when you create a new one.") : ""));
       byId("share-review-heading").focus();
     }).catch(function (error) {
       sections = null;
@@ -225,10 +225,10 @@ var ShareApp = (function () {
   }
 
   function drawReview() {
-    var details = [formatName(patient), patient.gender, formatDate(patient.birthDate)];
-    if ((patient.telecom || []).length) details.push("contact details");
-    if ((patient.address || []).length) details.push("address");
-    byId("share-details").textContent = "Always included: " + details.filter(Boolean).join(", ") + ".";
+    var details = [formatName(patient), patient.gender && T(patient.gender), formatDate(patient.birthDate)];
+    if ((patient.telecom || []).length) details.push(T("contact details"));
+    if ((patient.address || []).length) details.push(T("address"));
+    byId("share-details").textContent = T("Always included: {list}.", { list: details.filter(Boolean).join(", ") });
 
     var box = byId("share-sections");
     box.textContent = "";
@@ -243,7 +243,7 @@ var ShareApp = (function () {
       label.appendChild(document.createTextNode(" " + section.title + " (" + section.items.length + ")"));
       group.appendChild(label);
       var list = document.createElement("ul");
-      (section.items.length ? section.items : [{ text: "None in this record" }]).forEach(function (item) {
+      (section.items.length ? section.items : [{ text: T("None in this record") }]).forEach(function (item) {
         var row = document.createElement("li");
         row.textContent = item.text;
         list.appendChild(row);
@@ -298,9 +298,11 @@ var ShareApp = (function () {
         out.entry = added.map(function (item) { return { reference: item.fullUrl }; });
       } else {
         // The reader must be able to tell "none" from "not shared".
-        out.text = narrative(included
+        var reason = included
           ? "None in this record. This does not confirm that there are none."
-          : "Not shared. The person sharing this summary chose to leave this section out.");
+          : "Not shared. The person sharing this summary chose to leave this section out.";
+        // The clinic may not read French, so this safety note keeps the English too.
+        out.text = narrative(escapeHtml(I18n.french ? T(reason) + " / " + reason : reason));
         out.emptyReason = { coding: [{
           system: "http://terminology.hl7.org/CodeSystem/list-empty-reason",
           code: included ? "unavailable" : "withheld"
@@ -316,7 +318,7 @@ var ShareApp = (function () {
       subject: {},
       date: now,
       author: [{ display: "GivenAt" }],
-      title: "Patient Health Summary",
+      title: T("Patient Health Summary"),
       section: documentSections
     }, patientEntry.fullUrl);
 
@@ -347,11 +349,11 @@ var ShareApp = (function () {
     var chosen = sections.filter(function (section) {
       return byId("share-" + section.key).checked;
     }).map(function (section) { return section.key; });
-    if (!chosen.length) { say("Choose at least one section to share.", true); return; }
+    if (!chosen.length) { say(T("Choose at least one section to share."), true); return; }
 
     button.disabled = true;
     byId("share").disabled = true;
-    say("Encrypting your summary…");
+    say(T("Encrypting your summary…"));
     var made = null;
     try {
       if (active) await turnOff(active);   // only one link at a time
@@ -364,7 +366,7 @@ var ShareApp = (function () {
         new TextEncoder().encode(JSON.stringify(buildDocument(chosen)))
       ).setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" }).encrypt(key);
 
-      say("Uploading the encrypted copy…");
+      say(T("Uploading the encrypted copy…"));
       var expires = Math.floor(Date.now() / 1000) + LINK_HOURS * 60 * 60;
       var passcode = newPasscode();
       var link = await (await send(API, {
@@ -384,17 +386,17 @@ var ShareApp = (function () {
         key: base64url(key),
         exp: expires,
         flag: "P",
-        label: "Patient Health Summary"
+        label: T("Patient Health Summary")
       }));
       made.passcode = passcode;
       made.expires = expires * 1000;
       remember(made);
       showLink(made);
       byId("share-result-heading").focus();
-      say("Your link is ready.");
+      say(T("Your link is ready."));
     } catch (error) {
       if (made && !active) turnOff(made).catch(function () {});
-      say("The link was not created. Check your connection and try again.", true);
+      say(T("The link was not created. Check your connection and try again."), true);
     } finally {
       button.disabled = false;
       byId("share").disabled = false;
@@ -404,7 +406,7 @@ var ShareApp = (function () {
   function showLink(link) {
     byId("share-review").hidden = true;
     byId("share-passcode").textContent = link.passcode;
-    byId("share-expires").textContent = new Date(link.expires).toLocaleString([], {
+    byId("share-expires").textContent = new Date(link.expires).toLocaleString(I18n.locale, {
       weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
     });
     byId("share-link").value = link.url;
@@ -428,17 +430,17 @@ var ShareApp = (function () {
     var button = byId("share-stop");
     if (!active) return;
     button.disabled = true;
-    say("Turning the link off…");
+    say(T("Turning the link off…"));
     turnOff(active).then(function () {
       remember(null);
       byId("share-result").hidden = true;
       byId("qr").textContent = "";
       byId("share-link").value = "";
       byId("share-open").removeAttribute("href");
-      say("Sharing stopped. The link and QR code no longer work.");
+      say(T("Sharing stopped. The link and QR code no longer work."));
       byId("share").focus();
     }, function () {
-      say("The link could not be turned off, so it still works. Try again.", true);
+      say(T("The link could not be turned off, so it still works. Try again."), true);
     }).then(function () { button.disabled = false; });
   }
 
