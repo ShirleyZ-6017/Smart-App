@@ -13,7 +13,7 @@ var I18n = (function () {
     // ----- Pages -----
     "Medications, notes, and schedules, shared.": "Médicaments, notes et calendrier, en partage.",
     "Welcome": "Bienvenue",
-    "For people who take several medications, and the family and caregivers who help them. Keep track of doses together, and share a health summary at a visit instead of filling in the same form again. Everyone should sign in to the same patient.": "Pour les personnes qui prennent plusieurs médicaments, leurs proches et leurs aidants. Suivez leurs prises ensemble et partagez une synthèse de santé lors d'un rendez-vous au lieu de remplir encore le même formulaire. Tout le monde doit se connecter au dossier du même patient.",
+    "For people who take several medications, and the family and caregivers who help them. Keep track of doses together, and share a health summary at a visit instead of filling in the same form again. Everyone should sign in to the same patient.": "Pour les personnes qui prennent plusieurs médicaments, leurs proches et leurs aidants. Suivez leurs médicaments ensemble et partagez une synthèse de santé lors d'un rendez-vous au lieu de remplir encore le même formulaire. Tout le monde doit se connecter au dossier du même patient.",
     "Sign in": "Se connecter",
     "Health check": "Vérification du site",
     "Loading the patient record…": "Chargement du dossier…",
