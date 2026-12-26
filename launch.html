@@ -6,44 +6,145 @@
   <title>Sign in | GivenAt</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    :root {
+      --canvas: #f7fafa; --surface: #ffffff; --highlight: #e6f4f1; --brand: #0b6e75; --on-brand: #ffffff;
+      --text: #132a30; --muted: #4a656c; --error: #b91c1c; --border: #cfdedf; --border-strong: #64808a;
+      color-scheme: light;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--text); background: var(--canvas); line-height: 1.5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #0f171a; --surface: #18262b; --highlight: #1e353b; --brand: #4fd1c5; --on-brand: #0f171a;
+        --text: #f0f6f7; --muted: #9bb0b5; --error: #fc8181; --border: #2f454c; --border-strong: #7c959c;
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem 1rem; }
+    main { max-width: 46rem; margin: 0 auto; }
+    h1 { color: var(--brand); line-height: 1.2; }
+    section { margin-top: 1.25rem; padding: 0.5rem 1rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface); }
+    ul { margin: 0; padding: 0; list-style: none; }
+    li + li { border-top: 1px solid var(--border); }
+    button { font: inherit; font-weight: 600; min-height: 3rem; padding: 0.6rem 1rem; border: 1px solid var(--brand); border-radius: 0.4rem; background: var(--surface); color: var(--brand); cursor: pointer; }
+    button:hover:not(:disabled) { background: var(--highlight); }
+    button:disabled { cursor: wait; opacity: 0.6; }
+    button.patient { display: block; width: 100%; padding: 0.75rem 0.5rem; border: 0; border-radius: 0; background: none; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+    button.patient:hover:not(:disabled) { background: var(--highlight); }
+    button.patient small { display: block; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+    button:focus-visible, a:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+    a { color: var(--brand); }
+    #error { color: var(--error); font-weight: 600; }
+    [hidden] { display: none !important; }
+  </style>
 </head>
 <body>
   <main>
-    <h1>Starting patient sign-in…</h1>
-    <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
-    <p id="error"></p>
+    <h1 id="heading">Choose a patient</h1>
+    <p id="intro">These made-up patients from the SMART sandbox work well for a demo. After you choose one, the sandbox
+      asks you to sign in as that patient. Select <strong>Login</strong> there; the password is already filled in.</p>
+    <p id="error" role="alert"></p>
+
+    <div id="chooser" hidden>
+      <section aria-labelledby="heading">
+        <ul id="suggested"></ul>
+      </section>
+
+      <p><button id="short-list" type="button">Use the sandbox's own list</button></p>
+      <p><a href="./">Back to GivenAt</a></p>
+    </div>
   </main>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
-    var launchOptions = [
-      3, "", "", "AUTO",
-      0, 0, 0,
-      "", "", "", "", "", "", "",
-      0, 1, ""
+    // Patient standalone launch against the SMART Health IT R4 sandbox.
+    // Choosing a name only tells the sandbox which patient to offer on its own
+    // sign-in page. The counts are what the sandbox held in December 2026.
+    var SUGGESTED = [
+      ["e6d67197-97a1-499b-83f8-eea9ef95cf0c", "Ms. Christin Stiedemann", "Born 1942 · 5 medications · 6 allergies · Atrial fibrillation"],
+      ["a9fb0d0f-fb3c-4173-ad19-ec9ba84f4d02", "Mrs. Lourdes Alcántar", "Born 1940 · 4 medications · 1 allergy · Heart failure, stroke"],
+      ["e65aa207-9ec7-493e-987b-b2c686f1af10", "Mrs. Laticia Dibbert", "Born 1948 · 5 medications · 1 allergy · Heart failure, rheumatoid arthritis"],
+      ["0ac13d55-d566-450a-aea0-f6a71f1ad73b", "Mr. Dennis Durgan", "Born 1949 · 6 medications · 4 allergies · Heart failure, high blood pressure"],
+      ["6c1a94c7-5d69-4041-8785-96f2c563ce82", "Mr. Douglas Walsh", "Born 1949 · 8 medications · 3 allergies · Epilepsy, heart failure"],
+      ["d00b080d-706e-4cd8-ae87-6531e798b1fd", "Mr. Ali Herman", "Born 1952 · 5 medications · 3 allergies · Prostate cancer"],
+      ["018f428e-34f6-4707-8009-5ad742f901e7", "Mr. Abdul Koepp", "Born 1956 · 3 medications · No allergies recorded"],
+      ["bc76f6c4-48cc-45b2-98f1-5792e72decdc", "Mr. Franklyn Klein", "Born 1962 · 3 medications · 2 allergies · Allergic rhinitis"],
+      ["d4f1aab1-73e6-4d51-98eb-e1556406b2a3", "Mr. Hobert Murazik", "Born 1963 · 3 medications · 1 allergy · High blood pressure"],
+      ["9e2e28b1-1db8-489f-a5d4-3d7e6b2b3a0c", "Mrs. Jonelle Kohler", "Born 1966 · 3 medications · 6 allergies · High blood pressure"],
+      ["c79b748f-a792-4aea-bca5-c7c9c5b188cd", "Mr. Asa Hermiston", "Born 1971 · 5 medications · 4 allergies · Rheumatoid arthritis"],
+      ["76d2fa2d-66a6-4823-8dab-52cd70822844", "Mrs. Reyna Ziemann", "Born 1974 · 5 medications · 10 allergies · High blood pressure"]
     ];
 
-    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
-      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
-      + "/fhir";
+    function byId(id) { return document.getElementById(id); }
+
+    // patientId may be empty: the sandbox then shows its own list.
+    function sandboxIss(patientId) {
+      var launchOptions = [
+        3, patientId, "", "AUTO",   // 3 = patient standalone launch
+        0, 0, 0,
+        "", "", "", "", "", "", "",
+        0, 1, ""
+      ];
+      return "https://launch.smarthealthit.org/v/r4/sim/"
+        + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+        + "/fhir";
+    }
 
     // authorize() redirects the browser. Code after it does not run
     // unless the sandbox cannot be reached.
-    FHIR.oauth2.authorize({
-      // Public client. The sandbox does not require a registered secret.
-      clientId: "my_web_app",
-      // launch/patient asks the sandbox to pick the patient during sign-in.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/MedicationStatement.read patient/Medication.read patient/Immunization.read patient/Observation.read patient/MedicationAdministration.read patient/MedicationAdministration.write patient/Schedule.read patient/Schedule.write patient/Task.read patient/Task.write patient/Communication.read patient/Communication.write",
-      // Must be this app's index.html. fhir-client turns the relative URL
-      // into the full GitHub Pages URL before sending it.
-      redirectUri: "index.html",
-      iss: sandboxIss
-    }).catch(function (error) {
-      document.querySelector("h1").textContent = "Could not start sign-in";
-      document.getElementById("error").textContent = error.message || String(error);
+    function authorize(patientId) {
+      setBusy(true);
+      byId("error").textContent = "";
+      byId("heading").textContent = "Starting sign-in…";
+      return FHIR.oauth2.authorize({
+        // Public client. The sandbox does not require a registered secret.
+        clientId: "my_web_app",
+        // launch/patient asks the sandbox to supply the patient.
+        scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/MedicationStatement.read patient/Medication.read patient/Immunization.read patient/Observation.read patient/MedicationAdministration.read patient/MedicationAdministration.write patient/Schedule.read patient/Schedule.write patient/Task.read patient/Task.write patient/Communication.read patient/Communication.write",
+        // Must be this app's index.html. fhir-client turns the relative URL
+        // into the full GitHub Pages URL before sending it.
+        redirectUri: "index.html",
+        iss: sandboxIss(patientId)
+      }).catch(function (error) {
+        setBusy(false);
+        byId("heading").textContent = "Could not start sign-in";
+        byId("error").textContent = error.message || String(error);
+      });
+    }
+
+    function setBusy(busy) {
+      document.querySelectorAll("button").forEach(function (button) { button.disabled = busy; });
+    }
+
+    function addPatient(id, name, about) {
+      var row = document.createElement("li");
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "patient";
+      button.textContent = name;
+      var detail = document.createElement("small");
+      detail.textContent = about;
+      button.appendChild(detail);
+      button.addEventListener("click", function () { authorize(id); });
+      row.appendChild(button);
+      byId("suggested").appendChild(row);
+    }
+
+    if (new URLSearchParams(location.search).has("iss")) {
+      // The SMART Launcher started this page and already chose the server.
+      byId("intro").textContent = "You are leaving this page for the SMART sandbox.";
+      authorize("");
+    } else {
+      byId("chooser").hidden = false;
+      SUGGESTED.forEach(function (item) { addPatient(item[0], item[1], item[2]); });
+      byId("short-list").addEventListener("click", function () { authorize(""); });
+    }
+
+    // Coming back with the browser's Back button can restore a disabled page.
+    window.addEventListener("pageshow", function (event) {
+      if (!event.persisted) return;
+      setBusy(false);
+      byId("heading").textContent = "Choose a patient";
     });
   </script>
 </body>
