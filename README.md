@@ -34,6 +34,7 @@ The starter app signed a patient in, listed parts of their record, and created a
 - A shared caregiver schedule and shared notes
 - A choice of patient or caregiver name, so each entry shows who made it
 - A health summary the patient reviews before sharing, with medications, allergies, and conditions, protected by a passcode and an expiry time
+- English and French, following the browser's language, with a button to switch
 
 ## Requirement 2: FHIR data retrieval and use
 
@@ -92,7 +93,7 @@ The server may grant fewer scopes than the app asks for. If a request is refused
 - A missing patient detail or result shows "Not recorded".
 - "No current conditions are recorded" and "Health conditions could not be loaded" are separate messages, so a failed request does not look like an empty record.
 - If medications, doses, or reminder times cannot be loaded, today's dose list is hidden and the app tells caregivers to check with each other first.
-- Doses are shown exactly as recorded and are not rounded.
+- Doses are shown exactly as recorded and are not rounded. Results such as height are rounded to at most 2 decimals, in the app and in the shared summary.
 - If the record has no exact times, the app says "No exact times set" and does not guess.
 - Allergies appear only when reviewing the shared summary. The app does not check medications against them, and it does not say whether another dose is safe.
 
@@ -137,7 +138,7 @@ Record numbers, such as a social security number, are left out. Caregiver notes,
 **How it works**
 
 1. The app loads fresh data and lists it for the patient to check. If any part cannot be loaded, no summary is made, because it would look complete when it is not.
-2. It builds a FHIR document `Bundle` with the section layout of an International Patient Summary. An empty section says "None in this record. This does not confirm that there are none." A section the patient left out says "Not shared".
+2. It builds a FHIR document `Bundle` with the section layout of an International Patient Summary. An empty section says "None in this record. This does not confirm that there are none." A section the patient left out says "Not shared". If GivenAt is in French, these notes appear in both languages.
 3. The browser encrypts the document (AES-256-GCM) and uploads only the encrypted copy to the public [SHL demo API](https://api.vaxx.link). The key is in the link, not on that server.
 4. The QR code opens a [viewer](https://viewer.tcpdev.org/), which asks for the passcode and decrypts the summary in the clinic's browser. The link expires after 3 days.
 
@@ -149,7 +150,7 @@ The patient does not have to remember or rewrite medications, doses, allergies, 
 
 - Review, choosing sections, the link and QR code, the passcode, the 3-day expiry, and Stop sharing
 - Closing the page and coming back on the same device to show the QR code again or stop it
-- Opening the summary in the viewer. This was tested by reading the QR code from the screen and opening its link in a separate browser.
+- Opening the summary in the viewer. This was tested by reading the QR code from the screen and opening its link in a separate browser, and by scanning it with a phone.
 
 **Planned improvements**
 
@@ -180,7 +181,7 @@ Text from the medical record, such as medication names, doses, allergies, and co
 
 ### Colors
 
-Colors follow the "Harbor Calm" design sheet and are set once as variables at the top of `index.html`. The app follows the device's light or dark setting. Text has a contrast of at least 4.5:1, and every status has a symbol and a word, not just a color. Solid buttons mark the main action in each place.
+Colors follow the "Harbor Calm" design sheet and are set as variables at the top of `index.html`, with a shorter copy in `launch.html`. The app follows the device's light or dark setting. Text has a contrast of at least 4.5:1, and every status has a symbol and a word, not just a color. Solid buttons mark the main action in each place.
 
 ### Who are you?
 
@@ -190,7 +191,7 @@ There is no password: anyone using the device can pick any name on it.
 
 ### Removing entries
 
-Caregivers can only undo, remove, or change what they added themselves: doses, reminder times, shifts, and notes. Everyone signs in as the same patient, so the app recognizes a caregiver by the name they chose **and** the device. The same name on another device counts as a different person. After removing a name, switching devices, or clearing browser data, earlier entries can no longer be removed. Entries made before this rule was added cannot be removed in the app, but older reminder times can still be changed.
+Caregivers can only undo, remove, or change what they added themselves: doses, reminder times, shifts, and notes. Everyone signs in as the same patient, so the app recognizes a caregiver by the name they chose **and** the device. The same name on another device counts as a different person. After removing a name, switching devices, or clearing browser data, earlier entries can no longer be removed.
 
 This is a rule in the app, not security. The public test server itself lets anyone edit its data.
 
@@ -251,7 +252,8 @@ Removing a single entry marks it inactive or entered in error. **Reset demo** an
 | `launch/launch.html` | Older sign-in page from the starter app that uses the sandbox's separate patient browser. |
 | `health.html` | Static hosting smoke check. |
 | `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+| `prompts/` | Notes from the starter project. Not used by the app. |
+| `README.md` | Reviewer instructions, requirements, and how the app works. |
 
 ## Publish and verify
 
